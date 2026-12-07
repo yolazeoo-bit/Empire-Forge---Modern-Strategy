@@ -256,39 +256,76 @@ input[type=number]{width:60px}
 // ============================================================================
 // SUPABASE SETUP & AUTHENTICATION
 // ============================================================================
-// REPLACE THESE WITH YOUR ACTUAL SUPABASE URL AND ANON KEY
 const SUPABASE_URL = 'https://jpnpckeytfpjxkhokqmd.supabase.co'; 
 const SUPABASE_ANON_KEY = 'sb_publishable_c5smsyOgGrTrpcN_eMjdOA_TU_68qF_'; 
 
+// Create the Supabase client
 const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-async function handleSignUp() {
+// SIGN UP FUNCTION
+window.handleSignUp = async function() {
     const email = document.getElementById('auth-email').value;
     const password = document.getElementById('auth-password').value;
-    const { data, error } = await supabase.auth.signUp({ email, password });
-    if (error) return document.getElementById('auth-msg').textContent = error.message;
-    if (data.user && !data.session) {
-        document.getElementById('auth-msg').style.color = '#eab308';
-        document.getElementById('auth-msg').textContent = "Check your email for a confirmation link!";
-    } else if (data.session) {
-        enterGame(data.user);
+    
+    if(!email || !password) {
+        document.getElementById('auth-msg').style.color = '#ef4444';
+        return document.getElementById('auth-msg').textContent = "Please enter an email and password.";
+    }
+
+    try {
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        
+        if (error) {
+            alert("Signup Error: " + error.message);
+            document.getElementById('auth-msg').style.color = '#ef4444';
+            return document.getElementById('auth-msg').textContent = error.message;
+        }
+        
+        if (data.user && !data.session) {
+            document.getElementById('auth-msg').style.color = '#eab308';
+            document.getElementById('auth-msg').textContent = "Check your email for a confirmation link!";
+        } else if (data.session) {
+            enterGame(data.user);
+        }
+    } catch (err) {
+        alert("Network Error: " + err.message);
     }
 }
 
-async function handleSignIn() {
+// LOG IN FUNCTION
+window.handleSignIn = async function() {
     const email = document.getElementById('auth-email').value;
     const password = document.getElementById('auth-password').value;
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return document.getElementById('auth-msg').textContent = error.message;
-    enterGame(data.user);
+    
+    if(!email || !password) {
+        document.getElementById('auth-msg').style.color = '#ef4444';
+        return document.getElementById('auth-msg').textContent = "Please enter an email and password.";
+    }
+
+    try {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        
+        if (error) {
+            alert("Login Error: " + error.message);
+            document.getElementById('auth-msg').style.color = '#ef4444';
+            return document.getElementById('auth-msg').textContent = error.message;
+        }
+        
+        enterGame(data.user);
+    } catch (err) {
+        alert("Network Error: " + err.message);
+    }
 }
 
+// ENTER GAME FUNCTION
 async function enterGame(user) {
     document.body.classList.add('logged-in');
+    document.getElementById('auth-screen').style.display = 'none';
+    document.getElementById('game-ui').style.display = 'flex';
     await loadGameState(user.id);
 }
 
-// Check if user is already logged in when page loads
+// CHECK SESSION ON LOAD
 async function checkSession() {
     const { data: { session } } = await supabase.auth.getSession();
     if (session) {
@@ -308,13 +345,8 @@ async function loadGameState(userId) {
         .maybeSingle();
 
     if (data && data.state_data) {
-        // Completely overwrite the state with the database data
         state = data.state_data;
     }
-    
-    // Show the game UI once data is loaded
-    document.getElementById('auth-screen').style.display = 'none';
-    document.getElementById('game-ui').style.display = 'flex';
     
     renderAll(); // Re-render game with loaded data
 }
@@ -325,13 +357,14 @@ async function saveGameState() {
 
     const { error } = await supabase.from('game_states').upsert({
         user_id: user.id,
-        state_data: JSON.parse(JSON.stringify(state)), // Strip functions to save pure JSON
+        state_data: JSON.parse(JSON.stringify(state)),
         updated_at: new Date().toISOString()
     });
     
     if (error) console.error("Save failed:", error);
     else console.log("Game saved successfully.");
 }
+// ============================================================================
 
 // ============================================================================
 // DATA
