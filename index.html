@@ -4,8 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Empire Forge - Modern Strategy</title>
-<!-- Supabase SDK -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#1e1e1e;color:#ddd;font-family:Arial,Helvetica,sans-serif;font-size:13px;min-height:100vh;display:flex;justify-content:center;padding:12px}
@@ -65,16 +63,15 @@ input[type=number]{width:60px}
 .log-entry.gold{color:#eab308}.log-entry.red{color:#ef4444}.log-entry.green{color:#22c55e}
 
 /* MAP */
-.map-container{width:100%;height:640px;background:#0a1d3a;border:1px solid #444;position:relative;overflow:hidden;cursor:grab;user-select:none}
-.map-container.strategic-mode{cursor:crosshair;display:flex;align-items:center;justify-content:center}
+.map-container{width:100%;height:640px;background:#0a1d3a;border:1px solid #444;position:relative;overflow:hidden;cursor:pointer;user-select:none;touch-action:none}
+.map-container.strategic-mode{cursor:pointer;display:flex;align-items:center;justify-content:center}
 .map-inner{position:absolute;top:0;left:0;transform-origin:0 0}
 .map-base-img{display:block;user-select:none;-webkit-user-drag:none;pointer-events:none}
 .map-svg-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;overflow:visible}
-.map-node{position:absolute;width:4px;height:4px;transform:translate(-50%,-50%) scale(var(--inv,1));border:1px solid #000;border-radius:50%;cursor:pointer;z-index:10}
-.map-node::after{content:'';position:absolute;inset:-5px}
-.map-node:hover{box-shadow:0 0 6px #fff;transform:translate(-50%,-50%) scale(calc(var(--inv,1)*1.8));z-index:12}
-.map-label{display:none;position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px;color:#fff;background:rgba(0,0,0,.75);padding:1px 4px;pointer-events:none;border-radius:2px}
-.map-node:hover .map-label{display:block}
+.city-cell{position:absolute;pointer-events:none;z-index:10}
+.city-label{display:none;position:absolute;top:100%;left:50%;transform:translateX(-50%) scale(var(--inv,1));transform-origin:50% 0;white-space:nowrap;font-size:10px;color:#fff;background:rgba(0,0,0,.75);padding:1px 4px;border-radius:2px}
+.labels-on .city-label{display:block}
+#cell-hl{position:absolute;pointer-events:none;outline:calc(2px*var(--inv,1)) solid #fff;z-index:20;display:none}
 .region-label{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));font:bold 13px Georgia,serif;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none;z-index:5;white-space:nowrap}
 .strat-wrap{position:relative;display:inline-block;line-height:0}
 .strat-wrap img{max-width:100%;max-height:638px;display:block}
@@ -100,18 +97,7 @@ input[type=number]{width:60px}
 </style>
 </head>
 <body>
-<!-- LOGIN SCREEN -->
-<div id="auth-screen" style="max-width:320px;margin:100px auto;padding:20px;background:#2a2a2a;border:1px solid #444;color:#ddd;font-family:Arial,sans-serif;">
-    <h2 style="margin-bottom:16px;text-align:center;color:#eab308;">Empire Forge</h2>
-    <input type="email" id="auth-email" placeholder="Email" style="width:100%;margin-bottom:8px;padding:6px;background:#111;border:1px solid #555;color:#fff;">
-    <input type="password" id="auth-password" placeholder="Password" style="width:100%;margin-bottom:12px;padding:6px;background:#111;border:1px solid #555;color:#fff;">
-    <button class="btn primary" onclick="handleSignUp()" style="width:100%;margin-bottom:6px;">Sign Up</button>
-    <button class="btn success" onclick="handleSignIn()" style="width:100%;">Log In</button>
-    <div id="auth-msg" style="margin-top:10px;font-size:12px;color:#ef4444;text-align:center;"></div>
-</div>
-
-<!-- GAME UI (Hidden until login) -->
-<div class="app-container" id="game-ui" style="display:none;">
+<div class="app-container">
     <div class="top-bar">
         <div class="resource-group">
             <div class="res gold"><div class="res-main">Gold: <span id="res-gold">0</span></div><div class="res-rate" id="res-gold-rate">+0</div></div>
@@ -212,7 +198,8 @@ input[type=number]{width:60px}
                 </div>
             </div>
             <div class="map-container" id="map-container"></div>
-            <div class="text-muted" style="margin-top:4px;" id="map-hint">Drag to pan. Scroll to zoom. Click cities for actions.</div>
+            <div class="text-muted" style="margin-top:4px;" id="map-hint">Drag to move. Scroll to zoom. Click a square for actions.</div>
+            <div style="margin-top:2px;font-size:12px;color:#eab308;" id="map-coords">Square: -</div>
         </div>
 
         <div id="view-log" class="view"><h2>Chronicle</h2><div class="log-box" id="log-box"></div></div>
@@ -223,7 +210,7 @@ input[type=number]{width:60px}
             <input type="text" id="cheat-input" placeholder="test console..." style="width:180px;" onkeydown="if(event.key==='Enter')runCheat()">
             <button class="btn small" onclick="runCheat()">Run</button>
         </div>
-        <button class="btn success" id="next-turn-btn" onclick="if(typeof nextTurn === 'function') nextTurn(); saveGameState();" style="padding:8px 30px;font-size:14px;">End Turn</button>
+        <button class="btn success" id="next-turn-btn" style="padding:8px 30px;font-size:14px;">End Turn</button>
     </div>
 </div>
 
@@ -232,8 +219,8 @@ input[type=number]{width:60px}
 
 <div class="modal-overlay" id="found-city-modal"><div class="modal"><div class="modal-header"><h3>Found New City</h3><button class="modal-close" onclick="closeModal('found-city-modal')">[X]</button></div><div class="modal-body">
     <label>City Name: <input type="text" id="new-city-name" style="width:100%;"></label>
-    <div class="flex-row" style="margin-top:8px;"><label>X: <input type="number" id="new-city-x" min="0" max="100" value="50"></label><label>Y: <input type="number" id="new-city-y" min="0" max="100" value="50"></label></div>
-    <div class="text-muted">Tip: use the Strategical Map tab to click an exact location.</div>
+    <div class="flex-row" style="margin-top:8px;"><label>X: <input type="number" id="new-city-x" min="-67" max="67" value="0"></label><label>Y: <input type="number" id="new-city-y" min="-90" max="90" value="0"></label></div>
+    <div class="text-muted">The map centre is (0, 0). X runs -67..67 (west to east), Y runs -90..90 (south to north). Cities need a free land square. Tip: you can also click any land square on the Area Map.</div>
     <div class="text-red" style="margin-top:10px;font-size:11px;" id="found-city-cost-label">Cost: 0g</div>
     <button class="btn primary" style="margin-top:10px;" onclick="confirmFoundCity()">Found City</button>
 </div></div></div>
@@ -252,120 +239,6 @@ input[type=number]{width:60px}
 </div></div></div>
 
 <script>
-
-// ============================================================================
-// SUPABASE SETUP & AUTHENTICATION
-// ============================================================================
-const SUPABASE_URL = 'https://jpnpckeytfpjxkhokqmd.supabase.co'; 
-const SUPABASE_ANON_KEY = 'sb_publishable_c5smsyOgGrTrpcN_eMjdOA_TU_68qF_'; 
-
-// Create the Supabase client
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-// SIGN UP FUNCTION
-window.handleSignUp = async function() {
-    const email = document.getElementById('auth-email').value;
-    const password = document.getElementById('auth-password').value;
-    
-    if(!email || !password) {
-        document.getElementById('auth-msg').style.color = '#ef4444';
-        return document.getElementById('auth-msg').textContent = "Please enter an email and password.";
-    }
-
-    try {
-        const { data, error } = await supabase.auth.signUp({ email, password });
-        
-        if (error) {
-            alert("Signup Error: " + error.message);
-            document.getElementById('auth-msg').style.color = '#ef4444';
-            return document.getElementById('auth-msg').textContent = error.message;
-        }
-        
-        if (data.user && !data.session) {
-            document.getElementById('auth-msg').style.color = '#eab308';
-            document.getElementById('auth-msg').textContent = "Check your email for a confirmation link!";
-        } else if (data.session) {
-            enterGame(data.user);
-        }
-    } catch (err) {
-        alert("Network Error: " + err.message);
-    }
-}
-
-// LOG IN FUNCTION
-window.handleSignIn = async function() {
-    const email = document.getElementById('auth-email').value;
-    const password = document.getElementById('auth-password').value;
-    
-    if(!email || !password) {
-        document.getElementById('auth-msg').style.color = '#ef4444';
-        return document.getElementById('auth-msg').textContent = "Please enter an email and password.";
-    }
-
-    try {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-        
-        if (error) {
-            alert("Login Error: " + error.message);
-            document.getElementById('auth-msg').style.color = '#ef4444';
-            return document.getElementById('auth-msg').textContent = error.message;
-        }
-        
-        enterGame(data.user);
-    } catch (err) {
-        alert("Network Error: " + err.message);
-    }
-}
-
-// ENTER GAME FUNCTION
-async function enterGame(user) {
-    document.body.classList.add('logged-in');
-    document.getElementById('auth-screen').style.display = 'none';
-    document.getElementById('game-ui').style.display = 'flex';
-    await loadGameState(user.id);
-}
-
-// CHECK SESSION ON LOAD
-async function checkSession() {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session) {
-        enterGame(session.user);
-    }
-}
-window.addEventListener('DOMContentLoaded', checkSession);
-
-// ============================================================================
-// SAVE/LOAD LOGIC
-// ============================================================================
-async function loadGameState(userId) {
-    const { data, error } = await supabase
-        .from('game_states')
-        .select('state_data')
-        .eq('user_id', userId)
-        .maybeSingle();
-
-    if (data && data.state_data) {
-        state = data.state_data;
-    }
-    
-    renderAll(); // Re-render game with loaded data
-}
-
-async function saveGameState() {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-
-    const { error } = await supabase.from('game_states').upsert({
-        user_id: user.id,
-        state_data: JSON.parse(JSON.stringify(state)),
-        updated_at: new Date().toISOString()
-    });
-    
-    if (error) console.error("Save failed:", error);
-    else console.log("Game saved successfully.");
-}
-// ============================================================================
-
 // ============================================================================
 // DATA
 // ============================================================================
@@ -433,7 +306,7 @@ const RESEARCH_DATA = {
     cargo_planes:{ cat:'Trade', name:'Cargo Planes', desc:'Unlocks Cargo Planes for air trade.', cost:900, time:6, reqBuilding:{building:'trade_hub',level:3} },
     trade_profit_1:{ cat:'Trade', name:'Trade Efficiency I', desc:'+10% Gold from trades.', cost:500, time:4, reqBuilding:{building:'trade_hub',level:2} },
     trade_profit_2:{ cat:'Trade', name:'Trade Efficiency II', desc:'+20% Gold from trades.', cost:1000, time:7, reqBuilding:{building:'trade_hub',level:4} },
-    diplomacy:{ cat:'Diplomacy', name:'Diplomacy', desc:'Unlocks Alliances & diplomatic missions.', cost:500, time:3, reqBuilding:null },
+    diplomacy:{ cat:'Diplomacy', name:'Diplomacy', desc:'Diplomatic expertise (no direct effect yet).', cost:500, time:3, reqBuilding:null },
     trade_agreements:{ cat:'Diplomacy', name:'Trade Agreements', desc:'+10% resource production.', cost:300, time:3, reqBuilding:{building:'townhall',level:3} },
     diplo_upkeep:{ cat:'Diplomacy', name:'Foreign Aid', desc:'-10% all Upkeep.', cost:1200, time:9, reqBuilding:{building:'townhall',level:5} }
 };
@@ -511,14 +384,84 @@ function polyCentroid(a){ let x=0,y=0,n=a.length/2; for(let i=0;i<a.length;i+=2)
 // ============================================================================
 // STATE & HELPERS
 // ============================================================================
-function isCoastal(x,y){ return x<18||x>86||y<10||y>88; }
-function coastDist(x,y){ if(isCoastal(x,y)) return 0; return Math.min(x-18,86-x,y-10,88-y); }
+// ---------------- GRID: 0,0 is the centre of the map; each square is CELL reference pixels ----------------
+const CELL=8, GRID_OX=3, COLS=135, ROWS=181, CX0=67, CY0=90;
+const cellToPx=(x,y)=>[(x+CX0)*CELL+GRID_OX,(CY0-y)*CELL];          // top-left of a square, in reference px
+function pxToCell(px,py){ const c=Math.floor((px-GRID_OX)/CELL), r=Math.floor(py/CELL); if(c<0||c>=COLS||r<0||r>=ROWS) return null; return {x:c-CX0,y:CY0-r}; }
+const inGrid=(x,y)=>x>=-CX0&&x<=CX0&&y>=-CY0&&y<=CY0;
+const idx=(x,y)=>(CY0-y)*COLS+(x+CX0);
+const LAND=new Uint8Array(COLS*ROWS), RIVER=new Uint8Array(COLS*ROWS), WDIST=new Uint8Array(COLS*ROWS).fill(255);
+const REG=new Int16Array(COLS*ROWS).fill(-1);
+const RIVERS=[];
+function pip(px,py,a){ let inside=false; for(let i=0,n=a.length/2,j=n-1;i<n;j=i++){ const xi=a[2*i],yi=a[2*i+1],xj=a[2*j],yj=a[2*j+1]; if(((yi>py)!==(yj>py))&&(px<(xj-xi)*(py-yi)/(yj-yi)+xi)) inside=!inside; } return inside; }
+(function buildTerrain(){
+    const bbox=a=>{ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(let i=0;i<a.length;i+=2){ if(a[i]<x0)x0=a[i]; if(a[i]>x1)x1=a[i]; if(a[i+1]<y0)y0=a[i+1]; if(a[i+1]>y1)y1=a[i+1]; } return [x0,y0,x1,y1]; };
+    const inB=(b,x,y)=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3];
+    const landB=LAND_PTS.map(p=>({p,b:bbox(p)})), regB=MAP_REGIONS.map((r,i)=>({i,p:r.pts,b:bbox(r.pts)}));
+    const N=COLS*ROWS;
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+        const px=c*CELL+GRID_OX+CELL/2, py=r*CELL+CELL/2;
+        let land=false; for(const L of landB){ if(inB(L.b,px,py)&&pip(px,py,L.p)){ land=true; break; } }
+        if(!land) continue;
+        LAND[r*COLS+c]=1;
+        for(const R of regB){ if(inB(R.b,px,py)&&pip(px,py,R.p)){ REG[r*COLS+c]=R.i; break; } }
+    }
+    // distance to sea (4-neighbour) so rivers can flow towards the coast
+    const sd=new Int16Array(N).fill(-1), q=[];
+    for(let i=0;i<N;i++) if(!LAND[i]){ sd[i]=0; q.push(i); }
+    const d4=[[1,0],[-1,0],[0,1],[0,-1]];
+    for(let h=0;h<q.length;h++){ const i=q[h], c=i%COLS, r=(i/COLS)|0;
+        for(const [dx,dy] of d4){ const nc=c+dx,nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue; const ni=nr*COLS+nc; if(sd[ni]<0){ sd[ni]=sd[i]+1; q.push(ni); } } }
+    // seeded rivers: most regions get some, a few get none
+    let seed=20260607; const rnd=()=>{ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return((t^t>>>14)>>>0)/4294967296; };
+    const byReg={}; for(let i=0;i<N;i++) if(REG[i]>=0) (byReg[REG[i]]=byReg[REG[i]]||[]).push(i);
+    for(const rk in byReg){
+        const reg=+rk, cells=byReg[rk];
+        if(cells.length<25||rnd()>=0.72) continue;                    // small or unlucky regions: no rivers
+        const count=1+Math.floor(rnd()*Math.min(3,1+cells.length/120));
+        for(let k=0;k<count;k++){
+            const inland=cells.filter(i=>sd[i]>=2), pool=inland.length?inland:cells;
+            let cur=pool[(rnd()*pool.length)|0]; const path=[cur], seen=new Set([cur]);
+            for(let step=0;step<70;step++){
+                if(sd[cur]===1) break;                                  // reached the sea
+                const c=cur%COLS, r=(cur/COLS)|0, cand=[];
+                for(const [dx,dy] of d4){ const nc=c+dx,nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue; const ni=nr*COLS+nc; if(!LAND[ni]||REG[ni]!==reg||seen.has(ni)) continue; cand.push(ni); }
+                if(!cand.length) break;
+                const down=cand.filter(n=>sd[n]<sd[cur]); let nxt;
+                if(down.length&&rnd()<.55) nxt=down[(rnd()*down.length)|0];
+                else { const ok=cand.filter(n=>sd[n]<=sd[cur]+1), a=ok.length?ok:cand; nxt=a[(rnd()*a.length)|0]; }
+                path.push(nxt); seen.add(nxt); cur=nxt;
+            }
+            if(path.length>=6){ path.forEach(i=>RIVER[i]=1); RIVERS.push({region:reg,cells:path.map(i=>[i%COLS-CX0,CY0-((i/COLS)|0)])}); }
+        }
+    }
+    // distance (8-neighbour) from any water: sea OR river. Naval units can reach anything near water.
+    const wq=[]; for(let i=0;i<N;i++) if(!LAND[i]||RIVER[i]){ WDIST[i]=0; wq.push(i); }
+    for(let h=0;h<wq.length;h++){ const i=wq[h], c=i%COLS, r=(i/COLS)|0;
+        for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){ if(!dx&&!dy) continue; const nc=c+dx,nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue; const ni=nr*COLS+nc; if(WDIST[ni]===255){ WDIST[ni]=Math.min(254,WDIST[i]+1); wq.push(ni); } } }
+})();
+function terrainAt(x,y){ if(!inGrid(x,y)) return 'void'; const i=idx(x,y); if(!LAND[i]) return 'sea'; return RIVER[i]?'river':'land'; }
+function regionAt(x,y){ if(!inGrid(x,y)) return null; const r=REG[idx(x,y)]; return r<0?null:MAP_REGIONS[r]; }
+function waterDist(x,y){ return inGrid(x,y)?WDIST[idx(x,y)]:255; }
+function anyNeighbor(x,y,t){ for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){ if((dx||dy)&&terrainAt(x+dx,y+dy)===t) return true; } return false; }
+const isCoastalCell=(x,y)=>anyNeighbor(x,y,'sea');
+function cityTerrainLabel(c){ return isCoastalCell(c.x,c.y)?'Coastal':anyNeighbor(c.x,c.y,'river')?'Riverside':'Inland'; }
+function cellOk(x,y,taken){ return inGrid(x,y)&&LAND[idx(x,y)]===1&&!RIVER[idx(x,y)]&&!taken.has(x+','+y); }
+function findValidCell(x0,y0,taken){
+    x0=Math.max(-CX0,Math.min(CX0,x0)); y0=Math.max(-CY0,Math.min(CY0,y0));
+    for(let r=0;r<=80;r++) for(let dx=-r;dx<=r;dx++) for(let dy=-r;dy<=r;dy++){ if(Math.max(Math.abs(dx),Math.abs(dy))!==r) continue; if(cellOk(x0+dx,y0+dy,taken)) return {x:x0+dx,y:y0+dy}; }
+    return {x:0,y:0};
+}
+const START_TAKEN=new Set();
+const allCities=()=>[...state.cities,...state.otherCities];
+const cityAt=(x,y)=>allCities().find(c=>c.x===x&&c.y===y);
+const takenSet=()=>new Set(allCities().map(c=>c.x+','+c.y));
 
 function makeTown(id,name,x,y,isPlayer,allianceId){
     const cmd=()=>({name:'Unnamed'});
     const troops={}; Object.keys(UNITS).forEach(k=>troops[k]={count:0,prod:0});
     return {
-        id,name,x,y,isPlayer,allianceId, isCoastal:isCoastal(x,y), taxRate:30,
+        id,name,x,y,isPlayer,allianceId, isCoastal:isCoastalCell(x,y), taxRate:30,
         resources:{gold:15000,oil:1000,iron:1000,coal:1000,bauxite:500,silica:500,wood:2000},
         inventory:{steel:0,aluminium:0,glass:0,gasoline:0,ammunition:0,rifle:0,jet_engine:0,ship_hull:0,missile_body:0,nuke_core:0,ammo:0,jet_fuel:0,naval_fuel:0,rocket_fuel:0},
         plots:Array(25).fill(null).map((_,i)=>i===0?{type:'townhall',level:1}:null),
@@ -528,7 +471,11 @@ function makeTown(id,name,x,y,isPlayer,allianceId){
     };
 }
 
-let state = {
+function mkStart(id,name,px,py,isPlayer,al){
+    const c0=pxToCell(px,py)||{x:0,y:0}, c=findValidCell(c0.x,c0.y,START_TAKEN);
+    START_TAKEN.add(c.x+','+c.y); return makeTown(id,name,c.x,c.y,isPlayer,al);
+}
+const state = {
     turn:1, activeCityIndex:0, playerAllianceId:'you', playerMemberName:'You', playerRoles:['r1'],
     alliances:{
         you:{ id:'you', name:'Your Dominion', ticker:'YOU', color:'#eab308', isPlayer:true, desc:'A rising power.', diplomacy:{}, members:[],
@@ -541,8 +488,8 @@ let state = {
         red:{ id:'red', name:'Red Empire', ticker:'RED', color:'#ef4444', isPlayer:false, desc:'An aggressive empire.', diplomacy:{}, members:[] },
         dun:{ id:'dun', name:'Dunmoor Pact', ticker:'DUN', color:'#0ea5e9', isPlayer:false, desc:'A defensive pact.', diplomacy:{}, members:[] }
     },
-    cities:[ makeTown('c1','Aurelia',30.4,49.7,true,'you') ],
-    otherCities:[ makeTown('c3','Dunmoor',36.8,69.8,false,'dun'), makeTown('c4','Ravenhold',73.7,20.7,false,'red') ],
+    cities:[ mkStart('c1','Aurelia',350,800,true,'you') ],
+    otherCities:[ mkStart('c3','Dunmoor',400,1010,false,'dun'), mkStart('c4','Ravenhold',800,300,false,'red') ],
     proposals:{outgoing:[],incoming:[]},
     logs:[], prodTab:'refine', milTab:'overview', tradeTab:'hubs', researchSubTab:'overview',
     atk:{target:null,force:'land'}, allianceTab:'diplomacy', mapTab:'area',
@@ -682,12 +629,14 @@ function aiRespondToProposal(proposal){
     } else addLog(`[${target.ticker}] REJECTED ${RELATIONS[proposal.rel].name}.`,'red');
 }
 function checkCascadeForNewPact(a,b){
-    for(const other in state.alliances[a].diplomacy){
-        if(state.alliances[a].diplomacy[other]==='war'&&other!==b&&relationBetween(b,other)!=='war'){
-            addLog(`[${state.alliances[b].ticker}] inherits war with [${state.alliances[other].ticker}] via pact!`,'red');
-            state.alliances[b].diplomacy[other]='war'; state.alliances[other].diplomacy[b]='war';
+    [[a,b],[b,a]].forEach(([x,y])=>{
+        for(const other of Object.keys(state.alliances[x].diplomacy)){
+            if(state.alliances[x].diplomacy[other]==='war'&&other!==y&&relationBetween(y,other)!=='war'){
+                addLog(`[${state.alliances[y].ticker}] inherits war with [${state.alliances[other].ticker}] via pact!`,'red');
+                state.alliances[y].diplomacy[other]='war'; state.alliances[other].diplomacy[y]='war';
+            }
         }
-    }
+    });
 }
 function acceptProposal(id){
     const p=state.proposals.incoming.find(x=>x.id===id); if(!p) return;
@@ -722,27 +671,12 @@ function declareWarBetween(a,b){
     state.proposals.outgoing=state.proposals.outgoing.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
     state.proposals.incoming=state.proposals.incoming.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
     addLog(`[${state.alliances[a].ticker}] declares war on [${state.alliances[b].ticker}]!`,'red');
-    triggerMMAP(b,a);
+    triggerMMAP(a,b);   // a = aggressor, b = victim
 }
 
 // ============================================================================
 // RENDERING
 // ============================================================================
-function renderAll(){
-    // If the game UI isn't loaded yet, don't try to render
-    if (document.getElementById('game-ui').style.display === 'none') return;
-
-    renderTopBar();
-    if (document.getElementById('view-cities').classList.contains('active')) renderCities();
-    if (document.getElementById('view-production').classList.contains('active')) renderProduction();
-    if (document.getElementById('view-military').classList.contains('active')) renderMilitary();
-    if (document.getElementById('view-trades').classList.contains('active')) renderTrades();
-    if (document.getElementById('view-research').classList.contains('active')) renderResearch();
-    if (document.getElementById('view-alliance').classList.contains('active')) renderAlliance();
-    if (document.getElementById('view-map').classList.contains('active')) renderMap();
-    renderLogs();
-}
-
 function renderTopBar(){
     const city=activeCity(), prod=townProduction(city), up=townUpkeep(city);
     document.getElementById('res-gold').textContent=Math.floor(city.resources.gold);
@@ -770,7 +704,7 @@ function renderCities(){
     const pop=townPopulation(city), prod=townProduction(city), up=townUpkeep(city), net=prod.gold-up.final;
     document.getElementById('active-city-header').innerHTML=`
         <div style="background:#222;padding:8px;border:1px solid #444;">
-            <div class="flex-between"><div><strong style="color:#eab308;">${esc(city.name)}</strong> <span class="text-muted">(${city.x.toFixed(0)}, ${city.y.toFixed(0)})</span> ${city.isCoastal?'<span class="text-gold">(Coastal)</span>':'<span class="text-muted">(Inland)</span>'}</div>
+            <div class="flex-between"><div><strong style="color:#eab308;">${esc(city.name)}</strong> <span class="text-muted">(${city.x}, ${city.y})</span> <span class="text-gold">(${cityTerrainLabel(city)})</span></div>
             <div class="text-muted">Plots: ${city.plots.filter(p=>p).length}/25</div></div>
             <div style="margin-top:6px;display:flex;gap:16px;flex-wrap:wrap;font-size:11px;">
                 <span>Population: <strong>${pop.total}</strong> (idle ${pop.idle}, workers ${pop.workers})</span>
@@ -800,7 +734,7 @@ function renderCities(){
                 <div class="plot-costs">${isBuilding?`Building Lv.${q.level}: ${q.finishTurn-state.turn}t left`:'Next: '+(isMax?'Max':formatCost(cost))}</div>
                 <div class="plot-time">${isMax||isBuilding?'':`Time: ${time}t`}</div>
                 <div class="flex-row" style="gap:4px;">
-                    <button class="btn" onclick="upgradeBuilding('${city.id}',${index})" ${isBuilding||isMax?'disabled':''}>${isBuilding?'Building...':isMax?'Max':'Upgrade'}</button>
+                    <button class="btn" onclick="upgradeBuilding('${city.id}',${index})" ${isBuilding||isMax||(plot.type==='townhall'&&!researched(city,'basic_construction'))?'disabled':''}>${isBuilding?'Building...':isMax?'Max':(plot.type==='townhall'&&!researched(city,'basic_construction'))?'Needs Basic Construction':'Upgrade'}</button>
                     <button class="btn danger small" onclick="demolishBuilding('${city.id}',${index})" ${noDemo?'disabled':''}>Demolish</button>
                 </div>`;
         }
@@ -937,7 +871,7 @@ function renderUnitPicker(){
     let html='';
     if(fk==='naval') html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;background:#1a1a1a;border-color:#555;"><strong>Naval Attack Options</strong>
         <div style="font-size:11px;margin-top:4px;color:${hasShipyard?'#22c55e':'#ef4444'};">Shipyard: ${hasShipyard?'YES':'NO (build one to launch naval attacks)'}</div>
-        <div style="font-size:11px;margin-top:2px;">Warships can hit targets within 12 of the coast. Carriers strike anywhere with loaded jets (max 5 per carrier).</div></div>`;
+        <div style="font-size:11px;margin-top:2px;">Warships can hit targets within 12 squares of the sea or a river. Carriers strike anywhere with loaded jets (max 5 per carrier).</div></div>`;
     force.units.filter(u=>u!=='transport').forEach(u=>{
         const unit=UNITS[u], available=city.troops[u].count, ar=unit.ammo.resource, stock=city.inventory[ar]||0;
         let maxSend=Math.min(available,Math.floor(stock/unit.ammo.per)), disabled=maxSend<=0, btn='Send';
@@ -1097,6 +1031,12 @@ function renderAlliance(){
     }
     c.innerHTML=`<div class="sub-tabs">${['profile','diplomacy','members','roles'].map(t=>`<button class="sub-tab ${tab===t?'active':''}" onclick="setAllianceTab('${t}')">${t[0].toUpperCase()+t.slice(1)}${t==='diplomacy'&&state.proposals.incoming.length?' ('+state.proposals.incoming.length+')':''}</button>`).join('')}</div><div>${content}</div>`;
 }
+function sanitizeHtml(html){
+    const t=document.createElement('template'); t.innerHTML=html;
+    t.content.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,textarea,button,svg,img').forEach(n=>n.remove());
+    t.content.querySelectorAll('*').forEach(el=>{ [...el.attributes].forEach(a=>{ const n=a.name.toLowerCase(); if(n.startsWith('on')||((n==='href'||n==='src')&&/^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name); }); });
+    const d=document.createElement('div'); d.appendChild(t.content); return d.innerHTML;
+}
 function formatDoc(cmd){ document.execCommand(cmd,false,null); document.getElementById('alliance-desc-editor').focus(); }
 function toggleSource(){
     const ed=document.getElementById('alliance-desc-editor'), src=document.getElementById('alliance-desc-source');
@@ -1111,7 +1051,7 @@ function saveAllianceProfile(){
     const color=document.getElementById('edit-alli-color').value;
     const ed=document.getElementById('alliance-desc-editor'), src=document.getElementById('alliance-desc-source');
     if(!name||!ticker) return alert('Name and ticker required.');
-    me.name=name.slice(0,30); me.ticker=ticker.slice(0,4); me.color=color; me.desc=src.style.display==='block'?src.value:ed.innerHTML;
+    me.name=name.slice(0,30); me.ticker=ticker.slice(0,4); me.color=color; me.desc=sanitizeHtml(src.style.display==='block'?src.value:ed.innerHTML);
     document.activeElement&&document.activeElement.blur();
     addLog('Alliance profile updated.','gold'); renderAll();
 }
@@ -1165,35 +1105,37 @@ function setMapSrc(img){
     const next=()=>{ if(i<MAP_SRCS.length) img.src=MAP_SRCS[i++]; else { img.onerror=null; img.src=FALLBACK_SRC; } };
     img.onerror=next; next();
 }
-function setMapTab(tab){
-    state.mapTab=tab;
-    document.getElementById('map-tab-area').className='btn '+(tab==='area'?'primary':'');
-    document.getElementById('map-tab-strategic').className='btn '+(tab==='strategic'?'primary':'');
-    renderMap();
+function syncMapTabs(){
+    document.getElementById('map-tab-area').className='btn '+(state.mapTab==='area'?'primary':'');
+    document.getElementById('map-tab-strategic').className='btn '+(state.mapTab==='strategic'?'primary':'');
 }
-function toggleDots(){
-    state.showDots=!state.showDots;
-    const b=document.getElementById('map-dots-btn');
-    b.textContent=state.showDots?'Hide Cities':'Show Cities'; b.className='btn'+(state.showDots?' primary':'');
-    renderMap();
-}
+function setMapTab(tab){ state.mapTab=tab; syncMapTabs(); renderMap(); }
+function syncDotsBtn(){ const b=document.getElementById('map-dots-btn'); b.textContent=state.showDots?'Hide Cities':'Show Cities'; b.className='btn'+(state.showDots?' primary':''); }
+function toggleDots(){ state.showDots=!state.showDots; syncDotsBtn(); renderMap(); }
 function cityColor(c){ return c.isPlayer?state.alliances[c.allianceId].color:RELATIONS[relationBetween(state.playerAllianceId,c.allianceId)].color; }
 
-// Area map = blank canvas: black land, dark-blue sea, border lines, city dots (optional). No picture.
+// Area map = blank canvas: black land, dark-blue sea, region borders, rivers, and (when zoomed) the square grid.
 state.mapNat={w:REF_W*2,h:REF_H*2};
+let areaSvgCache=null;
 function buildAreaSvg(){
+    if(areaSvgCache) return areaSvgCache;
     const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
     svg.setAttribute('class','map-svg-overlay'); svg.setAttribute('viewBox',`0 0 ${REF_W} ${REF_H}`); svg.setAttribute('preserveAspectRatio','none');
-    const poly=(pts,attrs)=>{ const e=document.createElementNS(NS,'polygon'); e.setAttribute('points',ptsStr(pts));
-        e.setAttribute('stroke-linejoin','round'); e.setAttribute('vector-effect','non-scaling-stroke');
-        for(const k in attrs) e.setAttribute(k,attrs[k]); return e; };
-    LAND_PTS.forEach(pts=>svg.appendChild(poly(pts,{fill:'#000',stroke:'#3b6ea5','stroke-width':1.6})));          // land + coastline
-    MAP_REGIONS.forEach(rg=>{
-        const e=poly(rg.pts,{fill:'rgba(0,0,0,0)',stroke:'#cdb877','stroke-width':1.3,'stroke-opacity':.85});
-        const t=document.createElementNS(NS,'title'); t.textContent=rg.name||'Unclaimed land';
-        e.appendChild(t); e.style.pointerEvents='all'; svg.appendChild(e);
+    const mk=(tag,attrs)=>{ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); return e; };
+    const defs=mk('defs',{}), pat=mk('pattern',{id:'gridp',x:GRID_OX,y:0,width:CELL,height:CELL,patternUnits:'userSpaceOnUse'});
+    pat.appendChild(mk('path',{d:`M${CELL} 0 L0 0 L0 ${CELL}`,fill:'none',stroke:'#fff','stroke-opacity':.18,'stroke-width':.12}));
+    defs.appendChild(pat); svg.appendChild(defs);
+    const poly=(pts,a)=>mk('polygon',Object.assign({points:ptsStr(pts),'stroke-linejoin':'round','vector-effect':'non-scaling-stroke'},a));
+    LAND_PTS.forEach(pts=>svg.appendChild(poly(pts,{fill:'#000',stroke:'#3b6ea5','stroke-width':1.6})));
+    MAP_REGIONS.forEach(rg=>svg.appendChild(poly(rg.pts,{fill:'rgba(0,0,0,0)',stroke:'#cdb877','stroke-width':1.3,'stroke-opacity':.85})));
+    RIVERS.forEach(rv=>{
+        const pts=rv.cells.map(([x,y])=>{ const [px,py]=cellToPx(x,y); return (px+CELL/2)+','+(py+CELL/2); }).join(' ');
+        svg.appendChild(mk('polyline',{points:pts,fill:'none',stroke:'#3b82f6','stroke-width':CELL*.7,'stroke-linecap':'round','stroke-linejoin':'round','stroke-opacity':.95}));
     });
-    return svg;
+    svg.appendChild(mk('rect',{class:'grid-rect',x:0,y:0,width:REF_W,height:REF_H,fill:'url(#gridp)',opacity:0,'pointer-events':'none'}));
+    const [ox,oy]=cellToPx(0,0);
+    svg.appendChild(mk('rect',{x:ox,y:oy,width:CELL,height:CELL,fill:'none',stroke:'#eab308','stroke-width':1.5,'vector-effect':'non-scaling-stroke','stroke-dasharray':'3 2'}));
+    areaSvgCache=svg; return svg;
 }
 function mapLimits(){
     const map=document.getElementById('map-container'), {w,h}=state.mapNat;
@@ -1207,116 +1149,165 @@ function clampPan(){
     v.panX=Math.min(0,Math.max(cw-w*v.zoom,v.panX));
     v.panY=Math.min(0,Math.max(ch-h*v.zoom,v.panY));
 }
-function centerOnCity(c){
-    c=(c&&c.id)?c:activeCity();
+function centerOnCell(x,y,zoom){
     if(state.mapTab!=='area') setMapTab('area');
     const map=document.getElementById('map-container'); if(!map.clientWidth) return;
-    const v=state.mapView, {w,h}=state.mapNat;
-    v.panX=map.clientWidth/2-(c.x/100*w)*v.zoom; v.panY=map.clientHeight/2-(c.y/100*h)*v.zoom;
+    const v=state.mapView, {w,h}=state.mapNat; if(zoom) v.zoom=zoom;
+    const [px,py]=cellToPx(x,y);
+    v.panX=map.clientWidth/2-((px+CELL/2)/REF_W*w)*v.zoom; v.panY=map.clientHeight/2-((py+CELL/2)/REF_H*h)*v.zoom;
     clampPan(); applyMapTransform();
 }
+function centerOnCity(c){ c=(c&&c.id)?c:activeCity(); centerOnCell(c.x,c.y); }
 function initAreaView(){
     const map=document.getElementById('map-container');
     if(!map.clientWidth||state.mapView.initialized) return;
-    state.mapView.zoom=mapLimits().minZ*2.2;      // local view: you only see a slice of the world
+    state.mapView.zoom=mapLimits().minZ*2.2;
     state.mapView.initialized=true; centerOnCity();
 }
+function cellPct(x,y){ const [px,py]=cellToPx(x,y); return {l:px/REF_W*100,t:py/REF_H*100,w:CELL/REF_W*100,h:CELL/REF_H*100}; }
 
 function renderMap(){
     if(!document.getElementById('view-map').classList.contains('active')) return;
     const map=document.getElementById('map-container'), hint=document.getElementById('map-hint');
     map.innerHTML='';
-    const all=[...state.cities,...state.otherCities];
+    const all=allCities();
 
     if(state.mapTab==='strategic'){
-        // plain map image only — no borders
+        // overview only: tap anywhere to jump into the Area Map at that spot
         map.className='map-container strategic-mode';
-        hint.textContent='Strategical map. Click anywhere to found a city at that location.';
-        const wrap=document.createElement('div'); wrap.className='strat-wrap'; wrap.style.cursor='crosshair';
+        hint.textContent='Strategical map. Tap anywhere to open the Area Map at that spot, then zoom in and out.';
+        document.getElementById('map-coords').textContent='Square: -';
+        const wrap=document.createElement('div'); wrap.className='strat-wrap'; wrap.style.cursor='pointer';
         const img=document.createElement('img'); setMapSrc(img); wrap.appendChild(img);
-        all.forEach(c=>{ const d=document.createElement('div'); d.className='strat-dot'; d.style.left=c.x+'%'; d.style.top=c.y+'%'; d.style.background=cityColor(c); d.title=c.name; wrap.appendChild(d); });
+        all.forEach(c=>{ const p=cellPct(c.x,c.y); const d=document.createElement('div'); d.className='strat-dot'; d.style.left=(p.l+p.w/2)+'%'; d.style.top=(p.t+p.h/2)+'%'; d.style.background=cityColor(c); wrap.appendChild(d); });
         wrap.onclick=e=>{
             const r=wrap.getBoundingClientRect();
-            handleStrategicClick(((e.clientX-r.left)/r.width)*100,((e.clientY-r.top)/r.height)*100);
+            const c=pxToCell((e.clientX-r.left)/r.width*REF_W,(e.clientY-r.top)/r.height*REF_H); if(!c) return;
+            setMapTab('area'); centerOnCell(c.x,c.y,mapLimits().minZ*10);
         };
         map.appendChild(wrap);
         return;
     }
 
     map.className='map-container'; map.style.background='#0a1d3a';
-    hint.textContent='Drag to explore. Scroll to zoom (down to a single town). Use "Show Cities" to display city dots; click a dot for actions.';
+    hint.textContent='Drag to move. Scroll to zoom (all the way down to one square). Click a square for actions. Gold dashed square = (0, 0), the centre.';
     const inner=document.createElement('div'); inner.className='map-inner'; inner.id='map-inner';
     inner.style.width=state.mapNat.w+'px'; inner.style.height=state.mapNat.h+'px';
     inner.appendChild(buildAreaSvg());
-
-    (state.showDots?all:[]).forEach(c=>{
-        const node=document.createElement('div'); node.className='map-node';
-        const col=cityColor(c); node.style.background=col; node.style.borderColor=c.isPlayer?'#fde047':'#000';
-        node.style.left=c.x+'%'; node.style.top=c.y+'%';
-        const rel=relationBetween(state.playerAllianceId,c.allianceId);
-        node.title=`${c.name} [${state.alliances[c.allianceId].ticker}] — ${c.isPlayer?'Yours':RELATIONS[rel].name}`;
-        const lbl=document.createElement('div'); lbl.className='map-label'; lbl.textContent=c.name; node.appendChild(lbl);
-        node.onclick=e=>{ e.stopPropagation(); if(panState.moved) return; openTownMenu(c.id); };
-        inner.appendChild(node);
+    const hl=document.createElement('div'); hl.id='cell-hl'; inner.appendChild(hl);
+    if(state.showDots) all.forEach(c=>{
+        const p=cellPct(c.x,c.y), el=document.createElement('div'); el.className='city-cell';
+        el.style.left=p.l+'%'; el.style.top=p.t+'%'; el.style.width=p.w+'%'; el.style.height=p.h+'%';
+        el.style.background=cityColor(c);
+        if(c.isPlayer) el.style.outline='calc(1.5px*var(--inv,1)) solid #fde047';
+        const lbl=document.createElement('div'); lbl.className='city-label'; lbl.textContent=c.name; el.appendChild(lbl);
+        inner.appendChild(el);
     });
     map.appendChild(inner);
     initAreaView(); clampPan(); applyMapTransform();
 }
 function applyMapTransform(){
     const inner=document.getElementById('map-inner'); if(!inner) return;
-    const v=state.mapView;
+    const v=state.mapView, minZ=mapLimits().minZ;
     inner.style.transform=`translate(${v.panX}px,${v.panY}px) scale(${v.zoom})`;
     inner.style.setProperty('--inv',1/v.zoom);
+    const g=inner.querySelector('.grid-rect'); if(g) g.setAttribute('opacity',v.zoom>minZ*14?'1':'0');
+    inner.classList.toggle('labels-on',v.zoom>minZ*14);
 }
 
-const panState={dragging:false,moved:false,startX:0,startY:0,panXStart:0,panYStart:0};
+// ---- pointer handling: drag to move, click a square to open its menu ----
+const panState={dragging:false,moved:false,startX:0,startY:0,panXStart:0,panYStart:0,lastKey:''};
 const mapContainer=document.getElementById('map-container');
-mapContainer.addEventListener('mousedown',e=>{
+function cellFromEvent(e){
+    const rect=mapContainer.getBoundingClientRect(), v=state.mapView, {w,h}=state.mapNat;
+    return pxToCell(((e.clientX-rect.left-v.panX)/v.zoom)*REF_W/w,((e.clientY-rect.top-v.panY)/v.zoom)*REF_H/h);
+}
+function hoverCell(e){
+    const c=cellFromEvent(e), hl=document.getElementById('cell-hl'), out=document.getElementById('map-coords');
+    if(!c){ if(hl) hl.style.display='none'; out.textContent='Square: -'; panState.lastKey=''; return; }
+    const key=c.x+','+c.y; if(key===panState.lastKey) return; panState.lastKey=key;
+    if(hl){ const p=cellPct(c.x,c.y); hl.style.display='block'; hl.style.left=p.l+'%'; hl.style.top=p.t+'%'; hl.style.width=p.w+'%'; hl.style.height=p.h+'%'; }
+    const t=terrainAt(c.x,c.y), rg=regionAt(c.x,c.y), city=cityAt(c.x,c.y);
+    out.textContent=`Square (${c.x}, ${c.y}) - ${{land:'Land',river:'River',sea:'Sea',void:'-'}[t]}${rg&&rg.name?' - '+rg.name:''}${city?' - City: '+city.name:''}`;
+}
+mapContainer.addEventListener('pointerdown',e=>{
     if(state.mapTab!=='area'||e.button!==0) return;
     panState.dragging=true; panState.moved=false; panState.startX=e.clientX; panState.startY=e.clientY;
     panState.panXStart=state.mapView.panX; panState.panYStart=state.mapView.panY;
-    mapContainer.style.cursor='grabbing';
+    try{ mapContainer.setPointerCapture(e.pointerId); }catch(_){}
 });
-window.addEventListener('mousemove',e=>{
-    if(!panState.dragging) return;
+mapContainer.addEventListener('pointermove',e=>{
+    if(state.mapTab!=='area') return;
+    if(!panState.dragging){ hoverCell(e); return; }
     const dx=e.clientX-panState.startX, dy=e.clientY-panState.startY;
-    if(Math.abs(dx)+Math.abs(dy)>4) panState.moved=true;
+    if(Math.abs(dx)+Math.abs(dy)>5) panState.moved=true;
+    if(!panState.moved) return;
     state.mapView.panX=panState.panXStart+dx; state.mapView.panY=panState.panYStart+dy;
     clampPan(); applyMapTransform();
 });
-window.addEventListener('mouseup',()=>{
+mapContainer.addEventListener('pointerup',e=>{
     if(!panState.dragging) return;
-    panState.dragging=false; if(state.mapTab==='area') mapContainer.style.cursor='grab';
-    setTimeout(()=>{ panState.moved=false; },0);
+    panState.dragging=false; try{ mapContainer.releasePointerCapture(e.pointerId); }catch(_){}
+    if(!panState.moved){ const c=cellFromEvent(e); if(c) openCellMenu(c.x,c.y); }
+    panState.moved=false;
 });
+mapContainer.addEventListener('pointercancel',()=>{ panState.dragging=false; panState.moved=false; });
 mapContainer.addEventListener('wheel',e=>{
     if(state.mapTab!=='area') return;
     e.preventDefault();
     const rect=mapContainer.getBoundingClientRect(), mx=e.clientX-rect.left, my=e.clientY-rect.top, v=state.mapView;
     const L=mapLimits(), nz=Math.max(L.minZ,Math.min(L.maxZ,v.zoom*(e.deltaY<0?1.25:.8)));
     const wx=(mx-v.panX)/v.zoom, wy=(my-v.panY)/v.zoom;
-    v.zoom=nz; v.panX=mx-wx*nz; v.panY=my-wy*nz; clampPan(); applyMapTransform();
+    v.zoom=nz; v.panX=mx-wx*nz; v.panY=my-wy*nz; clampPan(); applyMapTransform(); panState.lastKey='';
 },{passive:false});
 window.addEventListener('resize',()=>{ if(state.mapTab==='area'&&document.getElementById('view-map').classList.contains('active')){ clampPan(); applyMapTransform(); } });
 
-function handleStrategicClick(xPct,yPct){
-    if(xPct<0||xPct>100||yPct<0||yPct>100) return;
-    const cost=1000*state.cities.length;
-    if(activeCity().resources.gold<cost) return alert(`Not enough gold to found a city (${cost}g required in the active town).`);
-    if([...state.cities,...state.otherCities].some(c=>Math.hypot(c.x-xPct,c.y-yPct)<0.5)) return alert('Too close to another city.');
-    const name=prompt(`Found a city at (${xPct.toFixed(1)}, ${yPct.toFixed(1)})? Enter name:`,`Colony ${state.cities.length+1}`);
+// ---- square menu ----
+function openCellMenu(x,y){
+    const c=cityAt(x,y); if(c) return openTownMenu(c.id);
+    const t=terrainAt(x,y), rg=regionAt(x,y), me=activeCity();
+    const d=Math.round(Math.hypot(x-me.x,y-me.y)), wd=waterDist(x,y), cost=1000*state.cities.length;
+    document.getElementById('town-menu-title').textContent=`Square (${x}, ${y})`;
+    const tl={land:'Land',river:'River',sea:'Sea',void:'Outside the map'}[t];
+    let h=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;">
+        <span>Terrain: <strong>${tl}</strong>${t==='river'?' - naval units can sail here':t==='sea'?' - open water':''}</span>
+        <span>Region: ${rg?esc(rg.name||'Unnamed region'):'-'}</span>
+        <span>${t==='land'?`Nearest water: ${wd} square${wd===1?'':'s'} · `:''}${d} squares from ${esc(me.name)}</span></div>`;
+    let why='';
+    if(t==='river'||t==='sea') why='Cities cannot be built on water';
+    else if(t==='void') why='Outside the map';
+    else if(me.resources.gold<cost) why=`Needs ${cost} gold in ${esc(me.name)}`;
+    h+=menuItem('🏙️','Found a city here',why||`Cost ${cost}g, paid by ${esc(me.name)}`,why?'':`cellAct('found',${x},${y})`);
+    h+=menuItem('🎯','Center on this square','Move the view here',`cellAct('center',${x},${y})`);
+    h+=menuItem('🔎','Zoom to this square','Zoom all the way in',`cellAct('zoom',${x},${y})`);
+    document.getElementById('town-menu-body').innerHTML=h;
+    document.getElementById('town-menu-modal').classList.add('active');
+}
+function cellAct(a,x,y){
+    closeModal('town-menu-modal');
+    if(a==='found') return foundCityAt(x,y);
+    centerOnCell(x,y,a==='zoom'?mapLimits().minZ*60:undefined);
+}
+function foundCityAt(x,y){
+    const cost=1000*state.cities.length, me=activeCity();
+    if(terrainAt(x,y)!=='land'||cityAt(x,y)) return alert('You cannot found a city on this square.');
+    if(me.resources.gold<cost) return alert(`Not enough gold (${cost}g needed in ${me.name}).`);
+    const name=prompt(`Name for the new city at (${x}, ${y}):`,`Colony ${state.cities.length+1}`);
     if(!name||!name.trim()) return;
-    foundCity(name.trim().slice(0,30),xPct,yPct);
-    setMapTab('area');
+    state.showDots=true; syncDotsBtn();
+    foundCity(name.trim().slice(0,30),x,y);
 }
 function foundCity(name,x,y){
-    const cost=1000*state.cities.length;
-    activeCity().resources.gold-=cost;
+    const cost=1000*state.cities.length, from=activeCity();
+    if(terrainAt(x,y)!=='land'||cityAt(x,y)) return alert('Invalid square.');
+    if(from.resources.gold<cost) return alert('Not enough gold.');
+    from.resources.gold-=cost;
     const nc=makeTown('c'+(Date.now()%1e6)+state.cities.length,name,x,y,true,state.playerAllianceId);
     nc.resources={gold:500,oil:0,iron:200,coal:200,bauxite:0,silica:100,wood:500};
     nc.maxDef=nc.defense=500;
+    if(state.noUpkeep) applyCheat(nc);
     state.cities.push(nc); state.alliances[state.playerAllianceId].members.push(nc.id);
-    addLog(`Founded "${name}" at (${x.toFixed(1)}, ${y.toFixed(1)}).`,'green');
+    addLog(`Founded "${name}" at (${x}, ${y}).`,'green');
     renderAll();
 }
 
@@ -1334,7 +1325,7 @@ function openTownMenu(id){
     let h='';
     if(own){
         const pop=townPopulation(own), troops=Object.values(own.troops).reduce((s,u)=>s+u.count,0);
-        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Pos (${own.x.toFixed(1)},${own.y.toFixed(1)}) · ${own.isCoastal?'Coastal':'Inland'} · Pop ${pop.total}</span><span>Gold ${Math.floor(own.resources.gold)} · Units ${troops} · Plots ${own.plots.filter(p=>p).length}/25</span></div>`;
+        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Square (${own.x}, ${own.y}) · ${cityTerrainLabel(own)} · Pop ${pop.total}</span><span>Gold ${Math.floor(own.resources.gold)} · Units ${troops} · Plots ${own.plots.filter(p=>p).length}/25</span></div>`;
         h+=menuItem('🏛️','Manage this town','Switch to it and open City Management',`menuAct('switch','${id}')`);
         h+=menuItem('⚔️','Launch attack from here','Switch to it and open the attack panel',`menuAct('attackFrom','${id}')`);
         h+=menuItem('🏗️','Production','Open production for this town',`menuAct('prod','${id}')`);
@@ -1344,7 +1335,7 @@ function openTownMenu(id){
         const rel=relationBetween(state.playerAllianceId,t.allianceId), ri=RELATIONS[rel], tr=me.troops;
         h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Owner: ${esc(state.alliances[t.allianceId].name)} [${esc(state.alliances[t.allianceId].ticker)}]</span>
             <span>Relation: <strong style="color:${ri.color};">${ri.name}</strong> — ${ri.desc}</span>
-            <span>Defense: ${Math.floor(t.defense)}/${t.maxDef} · Distance: ${dist} · ${isCoastal(t.x,t.y)?'Coastal':'Inland'}</span>
+            <span>Square (${t.x}, ${t.y}) · ${cityTerrainLabel(t)} · Defense: ${Math.floor(t.defense)}/${t.maxDef} · Distance: ${dist} squares</span>
             <label style="margin-top:4px;">Acting from: <select onchange="state.activeCityIndex=+this.value;state.lastReport=null;renderAll();openTownMenu('${id}')">${state.cities.map((c,i)=>`<option value="${i}" ${i===state.activeCityIndex?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div>`;
         h+=!ri.attackable?menuItem('🛡️','Protected by '+ri.name,'Cannot attack. Change relation in Alliance tab first.',''):menuItem('⚔️','Launch attack','Open attack panel with this target',`menuAct('attack','${id}')`);
         h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><strong>Diplomatic units in ${esc(me.name)}</strong>
@@ -1416,36 +1407,40 @@ function dipMission(type,id){
 // ============================================================================
 function renameCity(idx){ const n=prompt('New city name:',state.cities[idx].name); if(n&&n.trim()){ state.cities[idx].name=n.trim().slice(0,30); addLog(`Renamed to ${state.cities[idx].name}.`,'gold'); renderAll(); } }
 function openFoundCityModal(){
-    const cost=1000*state.cities.length;
-    if(activeCity().resources.gold<cost) return alert('Not enough gold in active town.');
+    const cost=1000*state.cities.length, me=activeCity();
+    if(me.resources.gold<cost) return alert('Not enough gold in active town.');
+    const v=findValidCell(me.x+4,me.y,takenSet());
     document.getElementById('new-city-name').value=`Colony ${state.cities.length+1}`;
-    document.getElementById('new-city-x').value=Math.floor(Math.random()*80)+10;
-    document.getElementById('new-city-y').value=Math.floor(Math.random()*80)+10;
+    document.getElementById('new-city-x').value=v.x;
+    document.getElementById('new-city-y').value=v.y;
     document.getElementById('found-city-cost-label').textContent=`Cost: ${cost}g`;
     document.getElementById('found-city-modal').classList.add('active');
 }
 function confirmFoundCity(){
     const name=document.getElementById('new-city-name').value.trim().slice(0,30)||`Colony ${state.cities.length+1}`;
-    let x=parseFloat(document.getElementById('new-city-x').value), y=parseFloat(document.getElementById('new-city-y').value);
-    if(isNaN(x)) x=50; if(isNaN(y)) y=50; x=Math.max(0,Math.min(100,x)); y=Math.max(0,Math.min(100,y));
-    if([...state.cities,...state.otherCities].some(c=>Math.hypot(c.x-x,c.y-y)<0.5)) return alert('Too close to another city.');
+    const x=Math.round(+document.getElementById('new-city-x').value), y=Math.round(+document.getElementById('new-city-y').value);
+    if(!inGrid(x,y)) return alert(`Coordinates must be X -${CX0}..${CX0} and Y -${CY0}..${CY0}.`);
+    const t=terrainAt(x,y);
+    if(t!=='land') return alert(t==='void'?'Outside the map.':'You cannot build a city on water.');
+    if(cityAt(x,y)) return alert('That square already has a city.');
     if(activeCity().resources.gold<1000*state.cities.length) return alert('Not enough gold.');
     closeModal('found-city-modal'); foundCity(name,x,y);
 }
 function adjustTax(d){ const c=activeCity(); c.taxRate=Math.max(0,Math.min(100,c.taxRate+d)); renderAll(); }
 
 // ---- Test console ----
+function applyCheat(c){
+    Object.keys(RESEARCH_DATA).forEach(k=>c.research[k]={completed:true,completedTurn:state.turn});
+    c.researchQueue=[];
+    Object.keys(c.troops).forEach(k=>c.troops[k].count+=500);
+    Object.keys(c.inventory).forEach(k=>c.inventory[k]+=5000);
+}
 function runCheat(){
     const el=document.getElementById('cheat-input'), v=el.value.trim().toLowerCase(); el.value='';
     if(v!=='come try me') return;
     state.noUpkeep=true;
-    state.cities.forEach(c=>{
-        Object.keys(RESEARCH_DATA).forEach(k=>c.research[k]={completed:true,completedTurn:state.turn});
-        c.researchQueue=[];
-        Object.keys(c.troops).forEach(k=>c.troops[k].count+=500);
-        Object.keys(c.inventory).forEach(k=>c.inventory[k]+=5000);
-    });
-    addLog('Test mode: all research done, +500 of every unit, +5000 of every material, upkeep disabled.','gold');
+    state.cities.forEach(applyCheat);
+    addLog('Test mode: all research done, +500 of every unit, +5000 of every material, upkeep disabled (new/captured cities included).','gold');
     renderAll();
 }
 
@@ -1480,6 +1475,7 @@ function upgradeBuilding(cityId,index){
     const city=cityById(cityId), plot=city&&city.plots[index]; if(!plot) return;
     const b=BUILDINGS_DATA[plot.type], target=plot.level+1;
     if(plot.level>=b.maxLevel||city.constructionQueue.some(q=>q.plotIndex===index)) return;
+    if(plot.type==='townhall'&&!researched(city,'basic_construction')) return alert('Research Basic Construction to upgrade the City Hall.');
     const cost=getBuildingCost(plot.type,target); if(!canPay(city,cost)) return alert('Not enough resources.');
     pay(city,cost);
     city.constructionQueue.push({plotIndex:index,type:plot.type,level:target,finishTurn:state.turn+getBuildingTime(plot.type,target)});
@@ -1487,6 +1483,8 @@ function upgradeBuilding(cityId,index){
 }
 function demolishBuilding(cityId,index){
     const city=cityById(cityId), plot=city&&city.plots[index]; if(!plot) return;
+    if(city.constructionQueue.some(q=>q.plotIndex===index)) return alert('Wait for construction to finish.');
+    if(plot.type==='townhall'&&plot.level<=1) return alert("You can't demolish the City Hall.");
     if(!confirm(`Demolish ${BUILDINGS_DATA[plot.type].name}? No refund.`)) return;
     if(plot.level>1) plot.level--; else city.plots[index]=null;
     addLog(`${city.name}: demolished ${BUILDINGS_DATA[plot.type].name}.`,'red'); renderAll();
@@ -1542,44 +1540,61 @@ function startResearch(key){
 }
 
 // ---- Combat ----
+const randRound=x=>Math.floor(x)+(Math.random()<x-Math.floor(x)?1:0);
 function launchSingle(fk,u){
     const city=activeCity(), unit=UNITS[u], target=state.otherCities.find(c=>c.id===state.atk.target);
     if(!target) return;
     const amt=Math.floor(+document.getElementById('atk-amt-'+u).value||0);
     if(amt<=0) return alert('Enter an amount to send.');
     const ar=unit.ammo.resource, need=unit.ammo.per*amt;
+    // ---- every check happens BEFORE anything is spent ----
     if(amt>city.troops[u].count) return alert('Not enough units.');
     if((city.inventory[ar]||0)<need) return alert(`Need ${need} ${ar}.`);
     if(fk==='naval'&&!hasBuilt(city,'shipyard')) return alert('Need a Shipyard.');
-    if(u==='ship'&&coastDist(target.x,target.y)>12) return alert('Target is too far inland for warships.');
-    let jets=0, power=amt*unit.str;
+    if(u==='ship'&&waterDist(target.x,target.y)>12) return alert('Target is more than 12 squares from any sea or river - warships cannot reach it.');
+    let jets=0, jetFuel=0, power=amt*unit.str;
     if(u==='carrier'){
         jets=Math.min(Math.max(0,Math.floor(+document.getElementById('atk-jet-load').value||0)),5*amt,city.troops.jet.count);
-        const jf=jets*UNITS.jet.ammo.per;
-        if((city.inventory.jet_fuel||0)<jf) return alert(`Need ${jf} jet_fuel for loaded jets.`);
-        city.inventory.jet_fuel-=jf; power+=jets*UNITS.jet.str;
+        jetFuel=jets*UNITS.jet.ammo.per;
+        if((city.inventory.jet_fuel||0)<jetFuel) return alert(`Need ${jetFuel} jet_fuel for the loaded jets.`);
+        power+=jets*UNITS.jet.str;
     }
     const rel=relationBetween(state.playerAllianceId,target.allianceId);
     if(rel!=='war'){
         if(!confirm(`This will declare WAR on [${state.alliances[target.allianceId].ticker}]. Continue?`)) return;
         declareWarBetween(state.playerAllianceId,target.allianceId);
     }
-    city.inventory[ar]-=need;
+    // ---- spend ----
+    city.inventory[ar]-=need; city.inventory.jet_fuel-=jetFuel;
     power=Math.floor(power*(1+forceBonus(city,fk)/100));
-    if(u==='missile'||u==='nuke') city.troops[u].count-=amt;
-    else { const lost=Math.floor(amt*.1); city.troops[u].count-=lost; if(u==='carrier'&&jets) city.troops.jet.count-=Math.floor(jets*.1); }
+    const defBefore=Math.max(1,target.defense);
     target.defense-=power;
-    addLog(`${city.name} strikes ${target.name} with ${amt} ${unit.name} for ${power} damage.`,'gold');
-    if(target.defense<=0) captureCity(target);
+    // ---- casualties: warheads are expended, everything else RETURNS home minus losses ----
+    let report;
+    if(u==='missile'||u==='nuke'){ city.troops[u].count-=amt; report=`${amt} ${unit.name} expended`; }
+    else {
+        const rate=Math.min(.35,.03+.2*defBefore/(power+defBefore));
+        const lost=Math.min(amt,randRound(amt*rate)); city.troops[u].count-=lost;
+        report=`${amt-lost} of ${amt} ${unit.name} returned`+(lost?` (${lost} lost)`:'');
+        if(jets){ const jl=Math.min(jets,randRound(jets*rate)); city.troops.jet.count-=jl; if(jl) report+=`, ${jl} jets lost`; }
+    }
+    addLog(`${city.name} strikes ${target.name} with ${amt} ${unit.name} for ${power} damage - ${report}.`,'gold');
+    if(target.defense<=0) captureCity(target,city);
     else addLog(`${target.name} defense now ${Math.floor(target.defense)}/${target.maxDef}.`,'');
     renderAll();
 }
-function captureCity(t){
+function captureCity(t,from){
     state.otherCities=state.otherCities.filter(c=>c.id!==t.id);
     const old=state.alliances[t.allianceId]; old.members=old.members.filter(m=>m!==t.id);
+    // plunder: 40% of the stores go to the attacking city, 20% stay in the city, the rest is destroyed
+    const loot=[];
+    for(const r in t.resources){ const take=Math.floor(t.resources[r]*.4); from.resources[r]+=take; t.resources[r]=Math.floor(t.resources[r]*.2); if(take>0) loot.push(take+' '+r); }
+    for(const k in t.inventory) t.inventory[k]=0;
+    for(const k in t.troops) t.troops[k]={count:0,prod:0};
     t.isPlayer=true; t.allianceId=state.playerAllianceId; t.maxDef=500; t.defense=250;
     state.cities.push(t); state.alliances[state.playerAllianceId].members.push(t.id);
-    addLog(`${t.name} has been CAPTURED!`,'green');
+    if(state.noUpkeep) applyCheat(t);
+    addLog(`${t.name} has been CAPTURED! Plunder sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'green');
 }
 
 // ---- Turn processing ----
