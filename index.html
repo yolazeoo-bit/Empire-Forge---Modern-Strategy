@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Empire Forge - Modern Strategy</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#1e1e1e;color:#ddd;font-family:Arial,Helvetica,sans-serif;font-size:13px;min-height:100vh;display:flex;justify-content:center;padding:12px}
+.app-container{width:100%;max-width:1400px;display:flex;flex-direction:column;gap:10px}
+.top-bar{background:#2a2a2a;border:1px solid #444;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.resource-group{display:flex;gap:6px;flex-wrap:wrap}
+.res{background:#222;border:1px solid #444;padding:3px 8px;font-size:12px;display:flex;flex-direction:column;min-width:88px}
+.res-main{display:flex;justify-content:space-between;width:100%}
+.res.gold .res-main{color:#eab308}.res.upkeep .res-main{color:#ef4444}
+.res-rate{font-size:10px;color:#22c55e}.res-rate.neg{color:#ef4444}
+.turn-display{background:#222;border:1px solid #444;padding:4px 12px;font-size:14px;font-weight:bold;font-family:Georgia,serif}
+.tax-display{background:#222;border:1px solid #444;padding:4px 10px;font-size:12px;display:flex;gap:6px;align-items:center}
+.nav-tabs{display:flex;gap:1px;background:#2a2a2a;border:1px solid #444;border-bottom:none;padding:4px 0 0 4px;flex-wrap:wrap}
+.nav-btn{background:#1e1e1e;border:1px solid #444;border-bottom:none;color:#aaa;padding:5px 12px;font-weight:bold;font-size:12px;cursor:pointer;text-transform:uppercase;margin-bottom:-1px}
+.nav-btn:hover{color:#fff;background:#333}
+.nav-btn.active{background:#333;color:#eab308;border-top:2px solid #eab308}
+.main-content{background:#2a2a2a;border:1px solid #444;padding:12px;min-height:600px}
+.view{display:none}.view.active{display:block}
+h2,h3{font-family:Georgia,serif;font-weight:normal;color:#eee}
+h2{margin-bottom:10px;border-bottom:1px solid #444;padding-bottom:4px;font-size:18px}
+h3{margin-bottom:8px;font-size:15px;color:#aaa}
+.text-muted{color:#9ca3af;font-size:11px}.text-gold{color:#eab308}.text-red{color:#ef4444}.text-green{color:#22c55e}
+.btn{background:#333;border:1px solid #555;color:#ddd;padding:3px 8px;cursor:pointer;font-size:11px;font-weight:bold;text-transform:uppercase}
+.btn:hover:not(:disabled){background:#3d3d3d;border-color:#777}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:#2563eb;border-color:#1d4ed8;color:#fff}
+.btn.success{background:#16a34a;border-color:#15803d;color:#fff}
+.btn.danger{background:#dc2626;border-color:#b91c1c;color:#fff}
+.btn.small{padding:1px 5px;font-size:10px}
+input[type=number],input[type=text],select,textarea{background:#222;border:1px solid #444;color:#fff;padding:3px;font-family:Arial,sans-serif;font-size:12px}
+input[type=number]{width:60px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.flex-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.flex-between{display:flex;justify-content:space-between;align-items:center}
+.list-item{background:#222;border:1px solid #444;padding:8px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.list-item-info{display:flex;flex-direction:column;gap:2px}
+.plots-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.plot{background:#222;border:1px solid #444;padding:8px;display:flex;flex-direction:column;justify-content:space-between;min-height:120px}
+.plot.empty{border-style:dashed;align-items:center;justify-content:center;cursor:pointer;color:#9ca3af}
+.plot.empty:hover{background:#333;color:#ddd}
+.plot-header{display:flex;justify-content:space-between;font-weight:bold;margin-bottom:4px;font-size:12px;color:#e5e7eb}
+.plot-costs{font-size:10px;margin-bottom:4px;color:#9ca3af}
+.plot-time{font-size:10px;color:#eab308;margin-bottom:4px}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);display:none;justify-content:center;align-items:center;z-index:100}
+.modal-overlay.active{display:flex}
+.modal{background:#2a2a2a;border:1px solid #444;width:100%;max-width:600px;max-height:80vh;display:flex;flex-direction:column}
+.modal-header{padding:8px 12px;border-bottom:1px solid #444;display:flex;justify-content:space-between;align-items:center;background:#333}
+.modal-body{padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.modal-close{background:none;border:none;color:#aaa;font-size:18px;cursor:pointer}
+.modal-close:hover{color:#ef4444}
+.sub-tabs{display:flex;gap:4px;margin-bottom:10px;border-bottom:1px solid #444;padding-bottom:4px;flex-wrap:wrap}
+.sub-tab{background:none;border:none;color:#aaa;cursor:pointer;padding:4px 8px;font-weight:bold;font-size:12px}
+.sub-tab.active{color:#eab308;border-bottom:2px solid #eab308}
+.log-box{background:#1a1a1a;border:1px solid #444;height:300px;overflow-y:auto;padding:8px;font-family:monospace;font-size:11px;line-height:1.4}
+.log-entry{border-bottom:1px solid #2e2e2e;padding:2px 0}
+.log-entry.gold{color:#eab308}.log-entry.red{color:#ef4444}.log-entry.green{color:#22c55e}
+
+/* MAP */
+.map-container{width:100%;height:640px;background:#0a1d3a;border:1px solid #444;position:relative;overflow:hidden;cursor:grab;user-select:none}
+.map-container.strategic-mode{cursor:crosshair;display:flex;align-items:center;justify-content:center}
+.map-inner{position:absolute;top:0;left:0;transform-origin:0 0}
+.map-base-img{display:block;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.map-svg-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.map-node{position:absolute;width:4px;height:4px;transform:translate(-50%,-50%) scale(var(--inv,1));border:1px solid #000;border-radius:50%;cursor:pointer;z-index:10}
+.map-node::after{content:'';position:absolute;inset:-5px}
+.map-node:hover{box-shadow:0 0 6px #fff;transform:translate(-50%,-50%) scale(calc(var(--inv,1)*1.8));z-index:12}
+.map-label{display:none;position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:10px;color:#fff;background:rgba(0,0,0,.75);padding:1px 4px;pointer-events:none;border-radius:2px}
+.map-node:hover .map-label{display:block}
+.region-label{position:absolute;transform:translate(-50%,-50%) scale(var(--inv,1));font:bold 13px Georgia,serif;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none;z-index:5;white-space:nowrap}
+.strat-wrap{position:relative;display:inline-block;line-height:0}
+.strat-wrap img{max-width:100%;max-height:638px;display:block}
+.strat-dot{position:absolute;width:10px;height:10px;transform:translate(-50%,-50%);border:2px solid #000;border-radius:50%;pointer-events:none}
+.queue-badge{background:#333;padding:3px 8px;font-size:11px;border:1px solid #444;margin-left:8px;font-weight:normal}
+.research-overview-item{background:#222;border:1px solid #444;padding:8px;margin-bottom:6px}
+.research-tree-card{background:#222;padding:8px;border:1px solid #444;display:flex;flex-direction:column;justify-content:space-between}
+.warning-box{background:#3a1e1e;border:1px solid #7f1d1d;padding:6px 8px;font-size:11px;color:#fca5a5;margin-bottom:8px}
+.report-box{background:#1a2a1a;border:1px solid #2f5f2f;padding:6px 8px;font-size:11px;color:#bbf7d0;margin-bottom:8px}
+.force-badge{display:inline-block;padding:1px 5px;border:1px solid #555;font-size:11px;font-weight:normal;margin-right:4px;color:#ddd;background:#2a2a2a}
+.cmd-card{background:#222;border:1px solid #444;padding:8px;display:flex;flex-direction:column;gap:4px}
+.cmd-card.empty{border-style:dashed;align-items:center;justify-content:center;color:#9ca3af;min-height:70px}
+.cmd-name-input{background:#1a1a1a;border:1px solid #333;color:#fff;padding:2px 4px;font-size:11px;width:100%}
+.cap-bar{height:4px;background:#111;border:1px solid #444;margin-top:2px}
+.cap-fill{height:100%;background:#22c55e}
+.town-menu-item{background:#222;border:1px solid #444;padding:10px;margin-bottom:6px;cursor:pointer}
+.town-menu-item:hover{background:#333;border-color:#eab308}
+.rich-toolbar{display:flex;flex-wrap:wrap;gap:2px;background:#222;padding:4px;border:1px solid #444;border-bottom:none}
+.rich-toolbar button{background:#333;border:1px solid #555;color:#ddd;padding:4px 8px;cursor:pointer;font-size:12px}
+.rich-toolbar button:hover{background:#444}
+.rich-editor{background:#1a1a1a;border:1px solid #444;min-height:150px;padding:8px;color:#fff;outline:none;overflow-y:auto;max-height:300px}
+.rich-editor:empty:before{content:attr(placeholder);color:#666;pointer-events:none;display:block}
+</style>
+</head>
+<body>
+<div class="app-container">
+    <div class="top-bar">
+        <div class="resource-group">
+            <div class="res gold"><div class="res-main">Gold: <span id="res-gold">0</span></div><div class="res-rate" id="res-gold-rate">+0</div></div>
+            <div class="res"><div class="res-main">Oil: <span id="res-oil">0</span></div><div class="res-rate" id="res-oil-rate">+0</div></div>
+            <div class="res"><div class="res-main">Iron: <span id="res-iron">0</span></div><div class="res-rate" id="res-iron-rate">+0</div></div>
+            <div class="res"><div class="res-main">Coal: <span id="res-coal">0</span></div><div class="res-rate" id="res-coal-rate">+0</div></div>
+            <div class="res"><div class="res-main">Bauxite: <span id="res-bauxite">0</span></div><div class="res-rate" id="res-bauxite-rate">+0</div></div>
+            <div class="res"><div class="res-main">Silica: <span id="res-silica">0</span></div><div class="res-rate" id="res-silica-rate">+0</div></div>
+            <div class="res"><div class="res-main">Wood: <span id="res-wood">0</span></div><div class="res-rate" id="res-wood-rate">+0</div></div>
+            <div class="res upkeep"><div class="res-main">Upkeep: <span id="res-upkeep">0</span></div></div>
+        </div>
+        <div class="flex-row">
+            <div class="tax-display">Tax: <span id="tax-val">30</span>% <button class="btn small" onclick="adjustTax(-5)">-5</button><button class="btn small" onclick="adjustTax(5)">+5</button></div>
+            <div class="turn-display">Turn <span id="turn-val">1</span></div>
+        </div>
+    </div>
+
+    <div class="nav-tabs">
+        <button class="nav-btn active" data-target="view-cities">Cities</button>
+        <button class="nav-btn" data-target="view-production">Production</button>
+        <button class="nav-btn" data-target="view-military">Military</button>
+        <button class="nav-btn" data-target="view-trades">Trades</button>
+        <button class="nav-btn" data-target="view-research">Research</button>
+        <button class="nav-btn" data-target="view-alliance">Alliance</button>
+        <button class="nav-btn" data-target="view-map">World Map</button>
+        <button class="nav-btn" data-target="view-log">Chronicle</button>
+    </div>
+
+    <div class="main-content">
+        <div id="view-cities" class="view active">
+            <div class="flex-between" style="margin-bottom:10px;">
+                <h2>City Management</h2>
+                <button class="btn primary" onclick="openFoundCityModal()" id="found-city-btn">Found New City</button>
+            </div>
+            <div class="flex-row" id="city-selector" style="margin-bottom:10px;"></div>
+            <div id="active-city-header" style="margin-bottom:10px;"></div>
+            <div id="city-warning"></div>
+            <div class="plots-grid" id="plots-container"></div>
+        </div>
+
+        <div id="view-production" class="view">
+            <h2>Industrial Production</h2>
+            <p class="text-muted" style="margin-bottom:10px;">Refine raw resources into materials, then manufacture military equipment.</p>
+            <div class="sub-tabs">
+                <button class="sub-tab active" onclick="setProdTab('refine')" id="prod-tab-refine">Refining</button>
+                <button class="sub-tab" onclick="setProdTab('materials')" id="prod-tab-materials">Materials</button>
+                <button class="sub-tab" onclick="setProdTab('equipment')" id="prod-tab-equipment">Equipment</button>
+                <button class="sub-tab" onclick="setProdTab('ammo')" id="prod-tab-ammo">Ammunition</button>
+            </div>
+            <div id="prod-subview"></div>
+        </div>
+
+        <div id="view-military" class="view">
+            <h2>Military Command</h2>
+            <div class="sub-tabs">
+                <button class="sub-tab active" onclick="setMilTab('overview')" id="mil-tab-overview">Overview</button>
+                <button class="sub-tab" onclick="setMilTab('production')" id="mil-tab-production">Unit Production</button>
+                <button class="sub-tab" onclick="setMilTab('commanders')" id="mil-tab-commanders">Commanders</button>
+                <button class="sub-tab" onclick="setMilTab('attack')" id="mil-tab-attack">Launch Attack</button>
+                <button class="sub-tab" onclick="setMilTab('diplo')" id="mil-tab-diplo">Diplomatic Units</button>
+            </div>
+            <div id="mil-subview"></div>
+        </div>
+
+        <div id="view-trades" class="view">
+            <h2>Trade &amp; Commerce</h2>
+            <div class="sub-tabs">
+                <button class="sub-tab active" onclick="setTradeTab('hubs')" id="trade-tab-hubs">Trade Hubs</button>
+                <button class="sub-tab" onclick="setTradeTab('fleet')" id="trade-tab-fleet">Cargo Fleet</button>
+            </div>
+            <div id="trade-subview"></div>
+        </div>
+
+        <div id="view-research" class="view">
+            <h2>Research &amp; Development <span id="research-queue-badge" class="queue-badge">Queue: 0/2</span></h2>
+            <div class="sub-tabs" style="margin-bottom:10px;" id="research-tabs-container"></div>
+            <div id="research-subview-tree"><div id="research-tree-container"></div></div>
+            <div id="research-subview-overview" style="display:none;">
+                <div id="research-active-queue"></div>
+                <h3 style="margin-top:12px;margin-bottom:6px;">Recent Completed</h3>
+                <div id="research-recent-completed"></div>
+            </div>
+        </div>
+
+        <div id="view-alliance" class="view">
+            <h2>Alliance &amp; Diplomacy</h2>
+            <div id="alliance-container"></div>
+        </div>
+
+        <div id="view-map" class="view">
+            <div class="flex-between" style="margin-bottom:10px;">
+                <h2>World Map</h2>
+                <div class="flex-row">
+                    <button class="btn primary" onclick="setMapTab('area')" id="map-tab-area">Area Map</button>
+                    <button class="btn" onclick="setMapTab('strategic')" id="map-tab-strategic">Strategical Map</button>
+                    <button class="btn" id="map-dots-btn" onclick="toggleDots()">Show Cities</button>
+                    <button class="btn" onclick="centerOnCity()">Center on City</button>
+                </div>
+            </div>
+            <div class="map-container" id="map-container"></div>
+            <div class="text-muted" style="margin-top:4px;" id="map-hint">Drag to pan. Scroll to zoom. Click cities for actions.</div>
+        </div>
+
+        <div id="view-log" class="view"><h2>Chronicle</h2><div class="log-box" id="log-box"></div></div>
+    </div>
+
+    <div class="flex-row" style="justify-content:space-between;margin-top:10px;">
+        <div class="flex-row">
+            <input type="text" id="cheat-input" placeholder="test console..." style="width:180px;" onkeydown="if(event.key==='Enter')runCheat()">
+            <button class="btn small" onclick="runCheat()">Run</button>
+        </div>
+        <button class="btn success" id="next-turn-btn" style="padding:8px 30px;font-size:14px;">End Turn</button>
+    </div>
+</div>
+
+<!-- MODALS -->
+<div class="modal-overlay" id="build-modal"><div class="modal"><div class="modal-header"><h3>Construct Building</h3><button class="modal-close" onclick="closeModal('build-modal')">[X]</button></div><div class="modal-body" id="build-modal-options"></div></div></div>
+
+<div class="modal-overlay" id="found-city-modal"><div class="modal"><div class="modal-header"><h3>Found New City</h3><button class="modal-close" onclick="closeModal('found-city-modal')">[X]</button></div><div class="modal-body">
+    <label>City Name: <input type="text" id="new-city-name" style="width:100%;"></label>
+    <div class="flex-row" style="margin-top:8px;"><label>X: <input type="number" id="new-city-x" min="0" max="100" value="50"></label><label>Y: <input type="number" id="new-city-y" min="0" max="100" value="50"></label></div>
+    <div class="text-muted">Tip: use the Strategical Map tab to click an exact location.</div>
+    <div class="text-red" style="margin-top:10px;font-size:11px;" id="found-city-cost-label">Cost: 0g</div>
+    <button class="btn primary" style="margin-top:10px;" onclick="confirmFoundCity()">Found City</button>
+</div></div></div>
+
+<div class="modal-overlay" id="town-menu-modal"><div class="modal" style="max-width:420px;"><div class="modal-header"><h3 id="town-menu-title">Town Options</h3><button class="modal-close" onclick="closeModal('town-menu-modal')">[X]</button></div><div class="modal-body" id="town-menu-body"></div></div></div>
+
+<div class="modal-overlay" id="role-modal"><div class="modal"><div class="modal-header"><h3>Manage Role</h3><button class="modal-close" onclick="closeModal('role-modal')">[X]</button></div><div class="modal-body">
+    <label>Role Name: <input type="text" id="role-modal-name" style="width:100%;"></label>
+    <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+        <label><input type="checkbox" id="perm-invite"> Invite</label>
+        <label><input type="checkbox" id="perm-diplo"> Diplomacy</label>
+        <label><input type="checkbox" id="perm-kick"> Kick</label>
+        <label><input type="checkbox" id="perm-manage"> Manage</label>
+    </div>
+    <button class="btn success" style="margin-top:10px;" onclick="saveRole()">Save Role</button>
+</div></div></div>
+
+<script>
+// ============================================================================
+// DATA
+// ============================================================================
+const BUILDINGS_DATA = {
+    townhall:   { name:'City Hall', desc:'Administration & population center.', maxLevel:10, baseCost:{gold:500,wood:200}, costMult:1.8, baseTime:3, timeMult:1.3, req:null, production:null, pop:50, workers:0, limit:1 },
+    oil_rig:    { name:'Oil Rig', desc:'Extracts Oil.', maxLevel:10, baseCost:{gold:80,wood:20}, costMult:1.6, baseTime:2, timeMult:1.3, req:null, production:{oil:20}, pop:10, workers:5, limit:5 },
+    iron_mine:  { name:'Iron Mine', desc:'Extracts Iron.', maxLevel:10, baseCost:{gold:100,wood:40}, costMult:1.6, baseTime:2, timeMult:1.3, req:null, production:{iron:18}, pop:12, workers:6, limit:5 },
+    coal_mine:  { name:'Coal Mine', desc:'Extracts Coal.', maxLevel:10, baseCost:{gold:100,wood:30}, costMult:1.6, baseTime:2, timeMult:1.3, req:null, production:{coal:18}, pop:12, workers:6, limit:5 },
+    bauxite_mine:{ name:'Bauxite Mine', desc:'Extracts Bauxite.', maxLevel:10, baseCost:{gold:120,wood:50,iron:20}, costMult:1.7, baseTime:3, timeMult:1.3, req:'mining_tech', production:{bauxite:14}, pop:12, workers:6, limit:4 },
+    silica_pit: { name:'Silica Pit', desc:'Extracts Silica.', maxLevel:10, baseCost:{gold:90,wood:30}, costMult:1.6, baseTime:2, timeMult:1.3, req:null, production:{silica:16}, pop:10, workers:5, limit:5 },
+    lumberyard: { name:'Lumberyard', desc:'Produces Wood.', maxLevel:10, baseCost:{gold:80,wood:10}, costMult:1.6, baseTime:2, timeMult:1.3, req:null, production:{wood:25}, pop:10, workers:5, limit:5 },
+    refinery:   { name:'Refinery', desc:'Refines oil into gasoline.', maxLevel:10, baseCost:{gold:200,wood:60,iron:40}, costMult:1.6, baseTime:4, timeMult:1.25, req:'refining_tech', production:null, pop:18, workers:10, limit:3 },
+    steel_mill: { name:'Steel Mill', desc:'Smelts iron+coal into steel.', maxLevel:10, baseCost:{gold:220,wood:60,iron:60}, costMult:1.6, baseTime:4, timeMult:1.25, req:'metallurgy', production:null, pop:20, workers:10, limit:3 },
+    glassworks: { name:'Glassworks', desc:'Fuses silica into glass.', maxLevel:10, baseCost:{gold:180,wood:50,iron:30}, costMult:1.5, baseTime:3, timeMult:1.2, req:'glass_tech', production:null, pop:15, workers:8, limit:3 },
+    alu_smelter:{ name:'Aluminium Smelter', desc:'Refines bauxite into aluminium.', maxLevel:10, baseCost:{gold:250,wood:80,iron:80}, costMult:1.7, baseTime:5, timeMult:1.3, req:'alu_tech', production:null, pop:20, workers:10, limit:3 },
+    factory:    { name:'Factory', desc:'Manufactures Tanks & equipment.', maxLevel:10, baseCost:{gold:300,wood:150,steel:50}, costMult:1.7, baseTime:5, timeMult:1.3, req:'factory_tech', production:null, pop:25, workers:12, limit:4 },
+    barracks:   { name:'Barracks', desc:'Trains Soldiers & land units.', maxLevel:10, baseCost:{gold:180,wood:100,steel:30}, costMult:1.5, baseTime:3, timeMult:1.2, req:'barracks_tech', production:null, pop:20, workers:10, limit:4 },
+    hangar:     { name:'Hangar', desc:'Houses & trains Jets.', maxLevel:10, baseCost:{gold:350,wood:120,steel:80,aluminium:40}, costMult:1.7, baseTime:6, timeMult:1.3, req:'aviation_tech', production:null, pop:22, workers:11, limit:3 },
+    shipyard:   { name:'Shipyard', desc:'Builds & trains ships.', maxLevel:10, baseCost:{gold:400,wood:200,steel:100}, costMult:1.7, baseTime:6, timeMult:1.3, req:'naval_tech', production:null, pop:25, workers:12, limit:2 },
+    launch_silo:{ name:'Launch Silo', desc:'Houses missile & nuke launchers.', maxLevel:10, baseCost:{gold:500,steel:120,aluminium:60}, costMult:1.8, baseTime:7, timeMult:1.3, req:'rocket_tech', production:null, pop:20, workers:10, limit:2 },
+    intel_center:{ name:'Intel Center', desc:'Trains Special Units, Scouts, Thieves & Breakers.', maxLevel:10, baseCost:{gold:300,wood:80,glass:40}, costMult:1.6, baseTime:5, timeMult:1.25, req:'special_tech', production:null, pop:18, workers:9, limit:2 },
+    trade_hub:  { name:'Trade Hub', desc:'Allows trading with local traders.', maxLevel:5, baseCost:{gold:500,wood:150,steel:50}, costMult:1.8, baseTime:4, timeMult:1.3, req:'trade_hub_tech', production:null, pop:30, workers:15, limit:2 }
+};
+const UNIT_BUILDING_MAP = { soldier:'barracks', tank:'factory', jet:'hangar', ship:'shipyard', carrier:'shipyard', transport:'shipyard', missile:'launch_silo', nuke:'launch_silo', special:'intel_center', cargo_van:'trade_hub', cargo_ship:'trade_hub', cargo_plane:'trade_hub', scout:'intel_center', thief:'intel_center', breaker:'intel_center' };
+
+const RESEARCH_DATA = {
+    basic_construction:{ cat:'Infrastructure', name:'Basic Construction', desc:'Unlocks City Hall upgrades.', cost:50, time:1, reqBuilding:null },
+    mining_tech:{ cat:'Infrastructure', name:'Mining', desc:'Unlocks Bauxite Mine.', cost:120, time:2, reqBuilding:{building:'iron_mine',level:1} },
+    refining_tech:{ cat:'Infrastructure', name:'Refining', desc:'Unlocks Refinery.', cost:150, time:2, reqBuilding:{building:'oil_rig',level:1} },
+    metallurgy:{ cat:'Infrastructure', name:'Metallurgy', desc:'Unlocks Steel Mill.', cost:180, time:3, reqBuilding:{building:'iron_mine',level:2} },
+    glass_tech:{ cat:'Infrastructure', name:'Glassmaking', desc:'Unlocks Glassworks.', cost:150, time:2, reqBuilding:{building:'silica_pit',level:1} },
+    alu_tech:{ cat:'Infrastructure', name:'Aluminium Smelting', desc:'Unlocks Aluminium Smelter.', cost:250, time:3, reqBuilding:{building:'bauxite_mine',level:1} },
+    factory_tech:{ cat:'Infrastructure', name:'Industrial Manufacturing', desc:'Unlocks Factory.', cost:300, time:4, reqBuilding:{building:'steel_mill',level:1} },
+    barracks_tech:{ cat:'Infrastructure', name:'Standing Army', desc:'Unlocks Barracks.', cost:200, time:3, reqBuilding:{building:'steel_mill',level:1} },
+    land_unlock:{ cat:'Land Forces', name:'Land Forces Doctrine', desc:'Unlocks Soldiers.', cost:100, time:2, reqBuilding:{building:'barracks',level:1} },
+    armor_tech:{ cat:'Land Forces', name:'Armored Warfare', desc:'Unlocks Tanks.', cost:300, time:4, reqBuilding:{building:'factory',level:1} },
+    land_cmd_1:{ cat:'Land Forces', name:'Commander: Vanguard', desc:'Unlocks Land slot 1.', cost:250, time:3, reqBuilding:{building:'barracks',level:2} },
+    land_cmd_2:{ cat:'Land Forces', name:'Commander: Iron Fist', desc:'Unlocks Land slot 2.', cost:500, time:5, reqBuilding:{building:'barracks',level:5} },
+    land_cmd_3:{ cat:'Land Forces', name:'Commander: Blitz', desc:'Unlocks Land slot 3.', cost:900, time:7, reqBuilding:{building:'barracks',level:8} },
+    land_upkeep:{ cat:'Land Forces', name:'Logistics Reform', desc:'-10% Land Upkeep.', cost:800, time:6, reqBuilding:{building:'barracks',level:4} },
+    land_cap:{ cat:'Land Forces', name:'Conscription Center', desc:'+50% Land unit cap.', cost:600, time:5, reqBuilding:{building:'barracks',level:3} },
+    aviation_tech:{ cat:'Aviation Forces', name:'Aviation', desc:'Unlocks Hangar & Jets.', cost:400, time:5, reqBuilding:{building:'factory',level:2} },
+    aviation_cmd_1:{ cat:'Aviation Forces', name:'Commander: Skyhawk', desc:'Unlocks Aviation slot 1.', cost:400, time:4, reqBuilding:{building:'hangar',level:2} },
+    aviation_cmd_2:{ cat:'Aviation Forces', name:'Commander: Talon', desc:'Unlocks Aviation slot 2.', cost:700, time:6, reqBuilding:{building:'hangar',level:5} },
+    aviation_cmd_3:{ cat:'Aviation Forces', name:'Commander: Phantom', desc:'Unlocks Aviation slot 3.', cost:1100, time:8, reqBuilding:{building:'hangar',level:8} },
+    aviation_upkeep:{ cat:'Aviation Forces', name:'Efficient Jet Engines', desc:'-10% Air Upkeep.', cost:900, time:7, reqBuilding:{building:'hangar',level:4} },
+    naval_tech:{ cat:'Naval Forces', name:'Naval Engineering', desc:'Unlocks Shipyard & Ships.', cost:450, time:5, reqBuilding:{building:'factory',level:2} },
+    naval_cmd_1:{ cat:'Naval Forces', name:'Commander: Anchor', desc:'Unlocks Naval slot 1.', cost:450, time:4, reqBuilding:{building:'shipyard',level:2} },
+    naval_cmd_2:{ cat:'Naval Forces', name:'Commander: Tide', desc:'Unlocks Naval slot 2.', cost:750, time:6, reqBuilding:{building:'shipyard',level:5} },
+    naval_cmd_3:{ cat:'Naval Forces', name:'Commander: Leviathan', desc:'Unlocks Naval slot 3.', cost:1200, time:8, reqBuilding:{building:'shipyard',level:8} },
+    naval_upkeep:{ cat:'Naval Forces', name:'Drydock Efficiency', desc:'-10% Naval Upkeep.', cost:850, time:6, reqBuilding:{building:'shipyard',level:4} },
+    carrier_tech:{ cat:'Naval Forces', name:'Aircraft Carriers', desc:'Unlocks Aircraft Carriers.', cost:2000, time:12, reqBuilding:{building:'shipyard',level:6} },
+    transport_tech:{ cat:'Naval Forces', name:'Transport Ships', desc:'Unlocks Transport Ships.', cost:800, time:7, reqBuilding:{building:'shipyard',level:3} },
+    rocket_tech:{ cat:'Warhead Forces', name:'Rocketry', desc:'Unlocks Launch Silo & Missiles.', cost:600, time:6, reqBuilding:{building:'factory',level:3} },
+    nuclear_tech:{ cat:'Warhead Forces', name:'Nuclear Program', desc:'Unlocks Nuclear Bombs.', cost:1500, time:10, reqBuilding:{building:'launch_silo',level:3} },
+    launcher_cmd_1:{ cat:'Warhead Forces', name:'Commander: Storm', desc:'Unlocks Warhead slot 1.', cost:600, time:5, reqBuilding:{building:'launch_silo',level:2} },
+    launcher_cmd_2:{ cat:'Warhead Forces', name:'Commander: Comet', desc:'Unlocks Warhead slot 2.', cost:900, time:7, reqBuilding:{building:'launch_silo',level:5} },
+    launcher_cmd_3:{ cat:'Warhead Forces', name:'Commander: Doomsday', desc:'Unlocks Warhead slot 3.', cost:1400, time:9, reqBuilding:{building:'launch_silo',level:8} },
+    launcher_upkeep:{ cat:'Warhead Forces', name:'Automated Silos', desc:'-10% Warhead Upkeep.', cost:1000, time:8, reqBuilding:{building:'launch_silo',level:4} },
+    special_tech:{ cat:'Special Forces', name:'Special Operations', desc:'Unlocks Intel Center, Special Units, Scouts, Thieves & Breakers.', cost:500, time:5, reqBuilding:{building:'barracks',level:3} },
+    special_upkeep:{ cat:'Special Forces', name:'Ghost Protocol', desc:'-15% Special Upkeep.', cost:1100, time:8, reqBuilding:{building:'intel_center',level:4} },
+    trade_hub_tech:{ cat:'Trade', name:'Trade Hubs', desc:'Unlocks Trade Hub building.', cost:400, time:4, reqBuilding:{building:'townhall',level:3} },
+    cargo_vans:{ cat:'Trade', name:'Cargo Vans', desc:'Unlocks Cargo Vans for land trade.', cost:300, time:3, reqBuilding:{building:'trade_hub',level:1} },
+    cargo_ships:{ cat:'Trade', name:'Cargo Ships', desc:'Unlocks Cargo Ships for sea trade.', cost:600, time:5, reqBuilding:{building:'trade_hub',level:2} },
+    cargo_planes:{ cat:'Trade', name:'Cargo Planes', desc:'Unlocks Cargo Planes for air trade.', cost:900, time:6, reqBuilding:{building:'trade_hub',level:3} },
+    trade_profit_1:{ cat:'Trade', name:'Trade Efficiency I', desc:'+10% Gold from trades.', cost:500, time:4, reqBuilding:{building:'trade_hub',level:2} },
+    trade_profit_2:{ cat:'Trade', name:'Trade Efficiency II', desc:'+20% Gold from trades.', cost:1000, time:7, reqBuilding:{building:'trade_hub',level:4} },
+    diplomacy:{ cat:'Diplomacy', name:'Diplomacy', desc:'Unlocks Alliances & diplomatic missions.', cost:500, time:3, reqBuilding:null },
+    trade_agreements:{ cat:'Diplomacy', name:'Trade Agreements', desc:'+10% resource production.', cost:300, time:3, reqBuilding:{building:'townhall',level:3} },
+    diplo_upkeep:{ cat:'Diplomacy', name:'Foreign Aid', desc:'-10% all Upkeep.', cost:1200, time:9, reqBuilding:{building:'townhall',level:5} }
+};
+
+const FORCES = {
+    land:      { name:'Land Forces',      units:['soldier','tank'],             cmdResearches:['land_cmd_1','land_cmd_2','land_cmd_3'], cmdBonus:[5,10,15] },
+    aviation:  { name:'Aviation Forces',  units:['jet'],                        cmdResearches:['aviation_cmd_1','aviation_cmd_2','aviation_cmd_3'], cmdBonus:[5,10,15] },
+    naval:     { name:'Naval Forces',     units:['ship','carrier','transport'], cmdResearches:['naval_cmd_1','naval_cmd_2','naval_cmd_3'], cmdBonus:[5,10,15] },
+    launchers: { name:'Warhead Forces',   units:['missile','nuke'],             cmdResearches:['launcher_cmd_1','launcher_cmd_2','launcher_cmd_3'], cmdBonus:[5,10,15] },
+    special:   { name:'Special Forces',   units:['special'],                    cmdResearches:[], cmdBonus:[0,0,0] }
+};
+const UNITS = {
+    soldier: { name:'Soldiers', force:'land', req:{rifle:1,ammo:2}, ammo:{resource:'ammo',per:2}, upkeep:2, str:10, time:2, tech:'land_unlock', cap:50 },
+    tank:    { name:'Tanks', force:'land', req:{steel:4,ammunition:2}, ammo:{resource:'ammunition',per:4}, upkeep:8, str:40, time:4, tech:'armor_tech', cap:20 },
+    jet:     { name:'Fighter Jets', force:'aviation', req:{aluminium:5,jet_engine:1}, ammo:{resource:'jet_fuel',per:6}, upkeep:20, str:80, time:6, tech:'aviation_tech', cap:10 },
+    ship:    { name:'Warships', force:'naval', req:{steel:10,ship_hull:1}, ammo:{resource:'naval_fuel',per:8}, upkeep:18, str:60, time:6, tech:'naval_tech', cap:15 },
+    carrier: { name:'Aircraft Carriers', force:'naval', req:{steel:30,aluminium:10,ship_hull:5}, ammo:{resource:'naval_fuel',per:20}, upkeep:50, str:100, time:12, tech:'carrier_tech', cap:2 },
+    transport:{ name:'Transport Ships', force:'naval', req:{steel:15,ship_hull:3}, ammo:{resource:'naval_fuel',per:5}, upkeep:15, str:10, time:8, tech:'transport_tech', cap:5 },
+    missile: { name:'Missiles', force:'launchers', req:{steel:3,missile_body:1}, ammo:{resource:'rocket_fuel',per:3}, upkeep:12, str:70, time:5, tech:'rocket_tech', cap:20 },
+    nuke:    { name:'Nuclear Bombs', force:'launchers', req:{nuke_core:1,missile_body:2}, ammo:{resource:'rocket_fuel',per:10}, upkeep:50, str:500, time:12, tech:'nuclear_tech', cap:2 },
+    special: { name:'Special Units', force:'special', req:{rifle:2,glass:1,ammo:3}, ammo:{resource:'ammo',per:3}, upkeep:10, str:50, time:5, tech:'special_tech', cap:10 },
+    cargo_van:{ name:'Cargo Vans', force:'trade', req:{steel:2}, ammo:null, upkeep:1, str:0, time:2, tech:'cargo_vans', cap:10 },
+    cargo_ship:{ name:'Cargo Ships', force:'trade', req:{steel:8,ship_hull:1}, ammo:null, upkeep:5, str:0, time:4, tech:'cargo_ships', cap:5 },
+    cargo_plane:{ name:'Cargo Planes', force:'trade', req:{aluminium:5,jet_engine:1}, ammo:null, upkeep:8, str:0, time:5, tech:'cargo_planes', cap:3 },
+    scout:   { name:'Scouts', force:'diplo', req:{rifle:1,glass:1}, ammo:null, upkeep:3, str:0, time:2, tech:'special_tech', cap:10 },
+    thief:   { name:'Thieves', force:'diplo', req:{rifle:1,ammo:1}, ammo:null, upkeep:4, str:0, time:3, tech:'special_tech', cap:10 },
+    breaker: { name:'Breakers', force:'diplo', req:{steel:3,ammunition:2}, ammo:null, upkeep:6, str:0, time:4, tech:'special_tech', cap:5 }
+};
+const REFINE_RECIPES = {
+    steel:{ name:'Steel', cost:{iron:2,coal:2}, time:1, out:1, req:'steel_mill' },
+    aluminium:{ name:'Aluminium', cost:{bauxite:3}, time:1, out:1, req:'alu_smelter' },
+    glass:{ name:'Glass', cost:{silica:3}, time:1, out:1, req:'glassworks' },
+    gasoline:{ name:'Gasoline', cost:{oil:3}, time:1, out:1, req:'refinery' },
+    ammunition:{ name:'Ammunition', cost:{iron:1,coal:1}, time:1, out:2, req:'steel_mill' }
+};
+const MATERIAL_RECIPES = {
+    rifle:{ name:'Rifles', cost:{steel:2,aluminium:1}, time:2, out:1, req:'factory' },
+    jet_engine:{ name:'Jet Engines', cost:{aluminium:4,steel:2,glass:1}, time:3, out:1, req:'factory' },
+    ship_hull:{ name:'Ship Hulls', cost:{steel:8,aluminium:2}, time:4, out:1, req:'shipyard' },
+    missile_body:{ name:'Missile Bodies', cost:{steel:3,aluminium:2}, time:3, out:1, req:'launch_silo' },
+    nuke_core:{ name:'Nuclear Cores', cost:{steel:5,aluminium:3,glass:2}, time:6, out:1, req:'launch_silo' }
+};
+const AMMO_RECIPES = {
+    ammo:{ name:'Ammo Crates', cost:{ammunition:2,steel:1}, time:1, out:2, req:'barracks' },
+    jet_fuel:{ name:'Jet Fuel', cost:{gasoline:3,oil:2}, time:1, out:1, req:'hangar' },
+    naval_fuel:{ name:'Naval Fuel', cost:{gasoline:2,oil:1}, time:1, out:1, req:'shipyard' },
+    rocket_fuel:{ name:'Rocket Fuel', cost:{gasoline:4,ammunition:2}, time:2, out:1, req:'launch_silo' }
+};
+const ALL_RECIPES = Object.assign({}, REFINE_RECIPES, MATERIAL_RECIPES, AMMO_RECIPES);
+const TRADE_OFFERS = [
+    { amt:2000,  costRes:'steel',      costAmt:50, vec:'cargo_van' },
+    { amt:5000,  costRes:'aluminium',  costAmt:80, vec:'cargo_ship' },
+    { amt:10000, costRes:'jet_engine', costAmt:10, vec:'cargo_plane' }
+];
+
+const RELATIONS = {
+    confederation:{ name:'Confederation', color:'#22c55e', rank:5, attackable:false, military:true, desc:'Full partner. Auto-joins wars. Cannot be attacked.' },
+    mmdap:{ name:'MMDAP', color:'#14b8a6', rank:4, attackable:false, military:true, desc:'Mutual Military & Diplomatic Action Pact.' },
+    mmap:{ name:'MMAP', color:'#16a34a', rank:3, attackable:false, military:true, desc:'Mutual Military Action Pact. If either is attacked, the other auto-declares war on the aggressor.' },
+    mdap:{ name:'MDAP', color:'#0ea5e9', rank:2, attackable:false, military:false, desc:'Mutual Diplomatic Action Pact. Diplomatic support only.' },
+    nap:{ name:'NAP', color:'#3b82f6', rank:1, attackable:true, military:false, desc:'Non-Aggression Pact. Attacking breaks it and drops to War.' },
+    war:{ name:'War', color:'#ef4444', rank:0, attackable:true, military:false, desc:'Open war. Attack freely.' },
+    none:{ name:'None', color:'#9ca3af', rank:-1, attackable:true, military:false, desc:'No standing relation.' }
+};
+
+// Land outline + realm borders traced from world_map.png (pixels of the 1086x1448 reference image).
+const REF_W=1086, REF_H=1448;
+const GEO={"land":[[886,1013,866,1015,849,1025,839,1034,837,1040,826,1044,813,1057,811,1067,798,1089,787,1092,778,1099,769,1098,763,1102,757,1113,757,1130,764,1135,782,1137,783,1146,790,1151,791,1158,796,1164,809,1166,832,1150,848,1145,861,1146,869,1141,878,1140,883,1123,904,1112,911,1103,912,1073,907,1059,899,1048,900,1033,888,1025],[431,42,403,72,394,77,394,81,386,89,372,96,369,102,370,111,366,116,353,120,355,141,365,153,366,159,377,162,385,169,385,173,377,181,369,182,363,188,353,189,336,215,297,232,296,240,309,245,308,259,302,261,295,271,285,269,274,272,264,269,253,272,239,260,227,264,222,269,200,266,188,275,186,281,164,284,159,301,152,301,144,296,137,301,125,303,120,313,110,316,105,324,85,329,81,334,81,343,71,350,63,363,52,363,47,366,46,372,39,376,38,389,42,392,42,397,31,402,29,409,24,413,23,421,28,432,41,443,41,448,55,463,66,466,68,472,81,483,99,485,103,488,107,515,118,528,129,532,147,525,152,520,156,520,161,526,157,548,140,551,133,564,125,565,108,582,111,596,109,623,118,629,118,633,107,640,104,661,112,672,121,675,124,681,138,689,135,696,135,712,139,727,120,740,113,751,90,765,90,773,86,778,87,786,95,793,108,797,107,804,101,810,102,823,118,829,122,833,122,840,129,848,138,849,145,855,163,851,182,854,203,844,206,836,218,838,232,835,237,842,234,862,251,878,261,881,259,887,244,896,235,913,214,921,212,931,195,945,186,947,176,942,162,944,149,939,121,959,112,971,112,983,106,990,106,1007,102,1012,101,1022,107,1034,107,1043,117,1050,120,1059,128,1066,131,1090,123,1096,123,1101,135,1112,136,1119,142,1126,140,1142,147,1147,168,1150,176,1158,190,1164,190,1168,176,1188,176,1200,172,1203,170,1217,173,1228,184,1240,184,1280,206,1299,210,1322,216,1328,216,1333,228,1340,234,1364,243,1374,272,1376,295,1370,315,1374,324,1370,340,1369,369,1375,382,1386,395,1381,405,1370,421,1371,434,1366,438,1361,445,1360,455,1350,475,1346,495,1358,504,1359,520,1385,537,1389,546,1386,559,1390,572,1388,606,1404,607,1418,617,1424,691,1425,698,1417,702,1417,713,1425,778,1425,786,1420,804,1416,810,1410,810,1401,813,1399,833,1400,871,1384,871,1375,865,1369,868,1357,880,1348,880,1343,865,1336,864,1328,868,1324,883,1322,886,1315,896,1309,897,1301,894,1294,902,1286,904,1278,917,1269,922,1257,942,1254,949,1242,958,1241,963,1237,963,1230,968,1223,967,1203,987,1177,987,1157,991,1153,991,1138,999,1129,999,1123,1005,1119,1008,1104,1003,1101,994,1102,979,1109,974,1114,973,1128,964,1137,964,1143,952,1151,952,1160,941,1166,937,1175,924,1179,918,1185,909,1186,900,1209,887,1212,881,1217,866,1215,859,1222,857,1232,851,1236,818,1230,804,1234,786,1233,769,1243,768,1253,763,1258,742,1262,712,1248,672,1208,672,1204,685,1188,685,1180,680,1171,662,1167,653,1161,653,1152,647,1145,646,1136,632,1128,633,1106,613,1094,602,1099,593,1098,586,1103,575,1103,559,1094,555,1086,541,1075,541,1068,549,1061,550,1050,558,1044,559,1038,568,1027,568,1020,563,1014,562,995,568,986,570,971,579,974,592,973,596,978,596,988,599,992,605,993,614,988,626,991,648,1008,651,1023,660,1029,683,1027,690,1021,694,1010,701,1010,707,1006,722,1009,728,1005,741,1003,748,988,759,988,768,983,770,973,763,964,763,950,749,942,748,937,770,917,773,898,781,889,780,873,788,868,791,856,803,847,804,814,800,807,812,796,821,798,836,793,840,785,849,779,852,767,859,764,869,752,876,751,882,758,891,761,903,756,922,756,934,762,945,750,968,747,975,742,977,731,971,713,965,709,955,708,951,704,950,689,945,684,935,681,922,685,918,681,916,664,921,652,926,648,932,648,943,657,960,654,970,642,970,634,982,626,996,627,1024,613,1023,593,1019,589,1014,565,1017,546,1013,541,1006,540,999,532,987,529,983,515,984,506,977,492,970,489,944,492,941,484,934,479,920,480,913,476,904,476,893,480,891,458,894,455,894,445,878,433,868,433,847,425,836,431,829,430,828,420,823,415,816,414,801,418,793,429,779,436,758,437,748,449,751,457,748,484,763,498,763,511,776,516,781,529,793,530,795,538,792,547,798,551,810,549,845,561,845,572,836,580,813,580,805,575,789,572,788,556,773,550,768,540,759,538,751,531,734,533,720,522,714,512,697,508,691,503,684,504,673,499,666,500,643,494,621,502,615,494,610,473,606,468,610,458,607,443,612,437,611,422,616,420,624,423,624,431,633,436,635,446,642,451,685,440,711,427,737,400,754,398,759,392,780,391,783,405,790,409,824,398,848,408,870,404,905,381,924,376,927,373,925,359,947,357,954,353,969,354,972,345,962,329,962,317,969,310,970,304,954,288,954,279,949,270,949,245,944,239,934,235,934,225,928,220,928,216,921,212,921,206,916,200,907,198,903,201,903,206,898,207,891,202,874,200,868,194,853,193,849,179,831,165,831,159,837,152,837,144,834,141,821,142,811,135,780,135,774,128,760,124,752,114,736,115,729,110,714,111,709,114,709,124,714,128,712,138,706,139,703,144,666,155,658,145,614,120,610,112,596,106,578,111,577,106,585,93,584,84,552,60,528,52,511,59,494,44,491,36,476,32,458,40]],"regs":[{"n":"Empire of Orth","o":"red","p":[582,86,557,66,531,55,503,61,502,52,495,48,489,37,444,41,429,46,408,70,400,74,381,94,374,96,371,102,372,115,360,119,354,130,359,146,369,159,384,161,391,167,413,167,423,155,438,146,447,133,463,128,503,131,511,123,522,123,534,129,543,114,567,119,580,101]},{"n":"Empire of Orth","o":"red","p":[420,156,423,168,445,178,452,178,458,185,478,184,486,187,502,199,513,196,528,198,542,184,571,187,575,191,586,188,611,210,614,216,611,236,618,246,622,247,630,240,635,240,639,244,651,243,656,252,682,252,683,264,690,270,697,268,697,262,704,253,719,255,723,252,736,252,740,260,750,256,753,247,763,241,768,232,763,212,772,204,772,191,775,187,775,176,769,171,761,170,763,146,766,142,764,129,752,118,733,114,713,115,712,120,717,124,715,138,671,156,660,153,656,147,615,123,607,113,596,108,581,111,570,119,557,119,542,112,537,126,514,122,504,130,478,126,448,132,437,145]},{"n":"Empire of Orth","o":"red","p":[767,127,764,129,761,146,762,161,757,164,760,172,773,179,769,205,761,211,765,237,792,251,821,252,825,248,824,233,842,230,850,222,850,183,832,169,831,145,817,144,811,135,790,137]},{"n":"","o":null,"p":[359,189,357,194,348,197,338,211,336,220,323,225,323,231,329,237,329,248,350,254,363,265,379,285,379,291,421,327,454,322,479,324,478,334,436,335,433,341,442,352,460,353,456,381,468,395,463,426,446,445,444,464,457,470,464,478,492,476,503,459,519,445,519,437,530,427,530,418,541,406,542,387,546,375,537,370,533,361,524,360,519,355,519,348,512,345,503,333,505,321,517,305,510,277,504,275,493,263,469,260,467,235,472,230,471,225,451,215,431,214,423,206,413,203,391,182,376,181]},{"n":"","o":null,"p":[605,202,586,185,574,188,551,181,540,185,532,195,521,195,515,191,510,197,499,198,496,204,503,210,500,229,512,232,512,240,506,244,506,248,516,257,526,252,530,243,541,240,544,231,556,230,560,224,561,212,587,215,603,208]},{"n":"Empire of Orth","o":"red","p":[969,349,969,341,962,331,966,304,962,297,954,293,948,273,946,243,934,236,930,222,922,216,921,207,913,200,907,200,902,207,891,203,875,203,867,195,855,194,849,198,845,205,848,224,842,229,822,234,830,251,847,253,848,271,824,269,814,272,812,276,788,272,783,266,771,271,755,271,750,263,745,262,731,271,723,272,721,276,711,276,708,271,695,267,685,271,641,271,640,261,637,259,628,263,625,270,565,271,563,249,557,246,556,233,546,228,540,232,538,241,529,243,527,249,517,255,519,270,510,274,508,281,514,299,523,308,539,315,550,334,579,361,580,369,597,384,600,398,616,409,617,418,625,423,626,432,634,437,641,449,667,440,688,438,709,427,733,400,750,398,759,390,782,391,784,403,791,408,820,397,828,397,845,406,865,405,897,383,924,374,924,360,929,356,963,353]},{"n":"Empire of Orth","o":"red","p":[615,209,605,205,593,211,558,211,557,224,552,232,553,246,559,248,564,241,580,240,587,252,612,251]},{"n":"","o":null,"p":[468,233,463,249,469,253,481,253,483,263,497,265,509,275,523,268,522,262,508,247,506,235,500,232,496,223,492,222,486,228]},{"n":"","o":null,"p":[313,251,308,261,302,263,301,269,294,275,293,296,307,320,315,357,343,394,347,422,354,429,354,441,363,464,376,473,405,473,410,469,444,463,448,444,463,428,467,404,470,402,467,391,448,370,426,361,409,364,401,370,393,370,390,365,383,364,379,338,362,333,362,317,368,316,384,324,402,325,407,323,406,317,382,295,379,284,366,271,366,266,353,255,325,247]},{"n":"Kingdom of Vorx","o":null,"p":[293,273,251,272,239,262,225,270,198,268,185,282,173,283,164,288,164,298,155,307,157,322,177,357,182,374,192,387,202,392,203,398,230,396,242,386,264,380,272,369,294,370,311,363,316,349,308,330,308,319,296,299]},{"n":"Kingdom of Caurok","o":null,"p":[143,298,108,320,102,329,86,333,80,346,64,364,55,365,42,375,44,400,31,407,27,427,39,436,56,461,72,468,77,478,86,482,100,482,106,487,108,512,120,525,132,526,147,521,151,516,164,519,165,528,159,536,161,552,174,563,193,572,192,587,196,593,208,602,235,600,238,598,239,547,235,531,201,525,197,508,190,502,172,499,165,489,165,482,172,475,177,475,185,488,211,486,222,488,226,493,234,485,245,489,301,488,302,504,318,509,330,504,349,502,364,482,361,457,354,445,354,433,347,424,347,410,335,405,312,417,274,412,249,415,232,410,224,416,206,417,206,398,179,373,176,353,163,335,155,316,154,304]},{"n":"","o":null,"p":[537,325,520,344,520,353,523,358,537,362,537,371,546,377,547,394,530,417,527,432,521,436,518,446,512,448,511,453,496,468,506,497,500,518,516,531,531,535,590,532,602,527,617,512,616,507,608,505,614,490,605,471,608,456,606,442,610,435,610,423,617,418,617,412,613,404,602,397,598,383,581,368,578,359,547,328]},{"n":"","o":null,"p":[344,404,339,385,331,379,317,359,298,368,277,365,258,384,242,386,229,394,206,397,206,401,214,409,241,411,247,415,287,413,301,418,310,417,315,410,328,410]},{"n":"Kingdom of Jaiger","o":null,"p":[874,494,876,507,890,517,932,520,940,532,951,534,969,544,987,537,982,504,973,496,967,497,963,503,945,504,944,493,936,483,911,481,907,478,892,485,883,485]},{"n":"","o":null,"p":[603,526,603,530,611,534,626,536,672,552,675,557,689,561,698,569,714,564,732,540,732,533,720,528,712,513,699,512,687,506,669,509,664,503,639,497,622,504]},{"n":"","o":null,"p":[310,503,287,500,283,504,271,506,272,525,257,528,238,525,232,530,236,552,236,595,254,597,267,593,273,586,275,579,293,558,292,540,286,529,295,520,311,516]},{"n":"","o":null,"p":[801,524,802,542,806,547,814,549,851,548,859,540,859,535,868,529,861,515,846,514,828,505,821,507,810,522]},{"n":"","o":null,"p":[901,519,890,518,881,513,871,518,866,539,848,561,848,572,835,582,811,582,819,610,831,627,887,627,894,623,899,606,920,589,924,575,908,564,914,542,910,528]},{"n":"","o":null,"p":[415,529,407,526,398,538,392,538,386,528,377,528,368,538,358,542,343,563,343,568,352,576,359,593,368,598,395,585,436,580,440,577,440,573,432,569,427,561,415,557,415,550,424,547,422,538]},{"n":"","o":null,"p":[558,535,554,546,559,555,571,558,573,565,560,573,555,586,581,604,609,607,628,582,637,582,644,588,657,571,655,559,660,550,650,545,641,545,604,530,585,539,570,534]},{"n":"","o":null,"p":[742,532,725,545,725,551,711,566,709,579,716,581,717,588,739,607,754,607,761,603,775,605,791,578,782,571,778,556,764,542,752,534]},{"n":"","o":null,"p":[550,536,538,536,530,547,532,558,527,561,525,586,521,593,535,599,564,576,560,547]},{"n":"","o":null,"p":[353,546,336,543,331,536,322,537,318,541,301,540,295,547,289,566,298,570,320,568,353,551]},{"n":"","o":null,"p":[143,550,132,565,108,583,112,598,153,601,155,607,162,609,175,597,186,595,187,587,195,582,195,573,168,560,159,549]},{"n":"","o":null,"p":[608,602,608,606,619,615,646,615,649,620,661,622,666,628,689,631,695,627,692,620,695,608,703,608,708,613,707,626,714,633,726,627,729,619,738,613,732,598,725,596,704,575,697,572,695,565,687,564,672,554,662,557,644,582,627,579]},{"n":"","o":null,"p":[335,565,308,569,289,567,275,579,273,590,276,592,276,609,286,617,286,624,294,629,303,643,326,641,342,625,344,614,348,611,351,591,344,585,344,576]},{"n":"Sharil's Desert","o":null,"p":[675,628,662,627,655,620,640,619,633,614,617,614,610,605,579,604,573,600,541,602,534,598,510,599,475,574,456,575,446,580,423,579,402,584,389,591,377,592,370,596,368,604,349,607,343,615,343,624,337,629,337,634,348,642,351,650,361,652,370,662,386,670,392,683,392,695,401,706,401,715,411,732,411,738,422,750,440,754,443,758,443,766,433,776,410,782,408,798,402,803,402,808,414,815,428,818,431,830,445,834,452,843,467,846,476,855,480,852,492,854,505,843,520,838,522,821,534,814,533,789,543,776,544,751,554,743,551,728,559,723,557,707,568,701,568,692,575,690,582,678,588,678,602,670,621,672,632,695,639,700,641,706,648,706,659,687,682,666,688,654,688,649,683,646,683,640]},{"n":"","o":null,"p":[1024,612,1023,597,1019,594,1016,578,1013,576,1001,580,990,580,986,576,956,578,943,584,925,584,917,595,906,602,907,609,918,611,989,610,995,624]},{"n":"","o":null,"p":[813,583,794,579,786,584,786,588,777,596,776,603,762,602,745,608,739,626,755,650,784,659,787,657,787,634,820,635,830,632,829,622,820,614]},{"n":"","o":null,"p":[200,593,192,592,172,599,171,605,160,608,145,629,145,635,156,645,156,653,162,658,170,659,186,652,198,652,203,648,207,600]},{"n":"The Reef Confederacy","o":null,"p":[300,640,294,629,285,622,283,614,277,608,277,602,265,594,256,598,239,597,212,604,205,612,205,624,201,630,201,647,209,650,213,657,235,657,248,663,276,665,287,660,300,645]},{"n":"","o":null,"p":[892,628,897,637,918,648,938,648,944,654,959,654,969,641,969,634,981,625,989,624,991,618,979,612,973,615,912,614,909,605,904,603,893,614]},{"n":"Kingdom Hold","o":null,"p":[831,633,825,646,834,653,836,673,833,686,840,691,870,703,877,699,890,699,916,684,916,663,921,649,912,642,894,638,880,627,850,628]},{"n":"","o":null,"p":[107,641,105,661,112,670,135,686,156,680,156,669,163,663,163,658,151,646,149,635,125,631]},{"n":"Kingdom of Poldmec","o":"you","p":[253,662,252,678,237,688,233,723,225,732,229,741,288,742,301,746,305,743,323,743,327,738,353,743,384,740,394,744,394,751,377,751,365,758,345,759,339,756,326,760,278,790,276,795,254,799,240,808,231,825,235,838,243,840,248,835,278,832,299,834,303,830,323,832,325,865,329,868,332,884,338,893,393,890,400,887,403,872,411,866,406,839,414,833,416,824,414,813,406,808,411,777,433,776,445,766,445,759,427,755,425,750,412,741,408,726,401,720,402,707,379,666,365,656,358,655,356,651,347,649,336,638,299,645,281,663]},{"n":"","o":null,"p":[251,667,242,659,231,655,215,657,208,649,191,651,160,663,153,686,173,693,182,690,210,691,219,687,235,695,238,693,238,686,249,680]},{"n":"","o":null,"p":[783,659,773,669,752,667,746,673,751,684,746,709,773,721,796,708,809,689,798,671,790,668]},{"n":"Cinderwood Hold","o":null,"p":[974,726,965,718,951,720,952,709,948,703,948,693,937,683,927,686,913,684,901,695,875,699,868,704,863,724,874,732,874,745,878,753,891,760,903,755,922,755,933,760,937,751,971,743,975,738]},{"n":"","o":null,"p":[833,685,811,688,795,711,781,721,783,731,803,749,808,780,821,794,833,792,845,780,850,765,861,760,869,749,876,746,874,734,869,727,863,725,863,715,867,712,866,702,855,699,852,694]},{"n":"","o":null,"p":[135,697,136,712,143,728,186,733,193,740,209,746,215,745,225,732,232,729,234,707,239,704,234,696,160,696,156,689,148,689]},{"n":"Krsshaurr Iuhery","o":null,"p":[773,720,752,710,739,711,728,721,718,725,717,737,711,737,704,743,685,742,676,749,673,761,678,765,678,770,660,784,660,798,657,800,660,821,643,833,643,857,632,871,633,880,649,887,669,888,679,893,687,891,690,880,681,876,681,870,690,867,695,852,708,847,710,824,726,813,728,789,733,789,740,797,737,811,746,825,765,824,776,829,797,826,803,822,799,805,814,792,814,787,806,776,806,764,802,759,782,759,783,753,795,752,797,745]},{"n":"","o":null,"p":[210,749,201,747,183,731,158,727,140,729,128,735,115,753,91,766,89,782,92,789,113,795,121,789,120,776,140,778,170,774,180,779,190,778,207,769]},{"n":"","o":null,"p":[546,751,544,774,536,783,536,788,541,792,560,794,565,788,586,791,594,786,601,759,598,752,590,750,584,744,561,743]},{"n":"","o":null,"p":[215,786,201,771,196,770,193,772,193,782,184,787,183,798,139,802,113,796,104,810,104,822,119,827,124,841,132,847,148,852,184,852,191,846,201,844,204,837,214,829,213,812,206,805,206,799,215,792]},{"n":"","o":null,"p":[574,830,580,834,614,830,640,834,648,831,662,820,656,809,655,791,647,785,631,788,624,781,616,781,602,774,596,781,594,800,582,814,582,818,575,823]},{"n":"","o":null,"p":[543,797,534,806,531,817,523,823,522,833,534,845,547,851,567,853,571,849,570,831,576,816,569,809,553,808,552,799]},{"n":"","o":null,"p":[734,812,725,819,718,832,705,842,699,864,688,868,692,880,687,883,682,894,692,904,704,904,716,914,743,920,746,929,751,931,771,912,771,899,779,884,779,871,787,866,790,853,799,850,801,836,792,828,756,824]},{"n":"","o":null,"p":[400,887,417,895,448,894,466,902,485,916,501,912,526,912,543,905,560,891,570,862,566,853,536,846,527,837,512,840,495,853,475,855,469,848,451,843,439,832,432,831,428,819,420,816,417,818,414,834,404,841,404,846,410,853,410,866]},{"n":"","o":null,"p":[564,891,585,891,600,896,619,879,625,878,630,868,646,852,639,834,634,832,628,835,626,847,608,847,606,836,583,834,580,829,574,829,570,873,563,879]},{"n":"Condemnation of Lighthorn","o":null,"p":[570,964,575,972,593,973,596,988,602,992,614,988,629,989,634,998,649,1006,649,1019,660,1027,685,1025,695,1009,707,1006,722,1008,739,1003,749,987,764,986,769,980,769,972,762,965,762,952,749,944,747,929,730,917,720,918,712,911,700,910,696,905,678,898,674,890,640,888,629,877,612,884,602,901,602,907,592,914,590,927,581,935,579,947,573,952]},{"n":"","o":null,"p":[240,910,251,915,265,913,265,927,268,929,296,930,308,916,328,909,337,901,337,897,296,885,270,883,266,888,246,895]},{"n":"Plains of Annoth","o":"dun","p":[601,900,584,890,573,890,524,912,482,916,465,902,448,894,418,894,409,888,369,889,356,894,339,895,327,909,305,916,298,938,280,962,294,1006,299,1011,299,1016,307,1020,308,1032,324,1051,341,1093,346,1097,366,1100,384,1129,400,1141,406,1135,434,1133,464,1126,479,1119,488,1102,498,1096,503,1083,525,1079,546,1060,550,1049,566,1027,566,1019,561,1010,566,971,571,967,571,958,578,948,579,940,591,924,592,914,602,906]},{"n":"","o":null,"p":[300,931,295,929,287,934,261,936,220,934,214,931,207,936,211,949,222,954,264,956,278,960,287,956,299,940]},{"n":"The Geeey Green Bea","o":null,"p":[115,966,113,983,106,992,102,1022,107,1042,117,1048,118,1056,129,1067,131,1090,123,1096,123,1100,136,1113,142,1126,140,1141,144,1146,169,1150,175,1157,188,1161,193,1170,233,1189,249,1185,292,1189,301,1183,338,1172,352,1159,352,1154,343,1144,345,1132,341,1129,345,1114,336,1109,336,1104,344,1102,345,1096,339,1088,328,1058,289,997,279,963,258,953,238,955,208,946,185,947,177,943,163,945,150,940]},{"n":"Kingdom of Rephir d'Elswey","o":null,"p":[531,1074,521,1080,501,1084,478,1117,478,1123,494,1132,501,1141,511,1163,511,1175,485,1185,466,1184,463,1192,468,1198,483,1198,500,1217,511,1219,519,1225,530,1225,561,1242,570,1228,590,1224,599,1212,624,1209,626,1197,621,1193,622,1173,647,1168,652,1161,652,1151,646,1146,644,1138,632,1129,631,1109,621,1098,607,1097,593,1100,587,1105,575,1105,562,1099,555,1088,540,1076]},{"n":"","o":null,"p":[350,1095,338,1104,346,1124,346,1132,340,1138,340,1143,350,1150,350,1164,360,1175,372,1181,382,1181,384,1187,391,1188,402,1176,408,1174,405,1155,394,1135,382,1128,379,1116,367,1104,367,1100]},{"n":"Eastern of Darktax","o":null,"p":[1006,1104,1000,1102,975,1114,969,1140,954,1151,952,1161,941,1167,937,1175,927,1178,922,1186,908,1187,905,1204,901,1209,888,1212,880,1218,863,1219,853,1237,817,1231,807,1234,788,1233,777,1239,764,1259,740,1262,717,1252,699,1257,695,1272,675,1280,672,1293,656,1301,656,1306,671,1315,672,1322,693,1338,692,1345,683,1347,682,1358,677,1366,681,1397,713,1425,721,1421,778,1425,804,1415,810,1409,811,1395,833,1399,858,1387,868,1386,871,1376,865,1365,868,1356,878,1350,879,1344,863,1334,863,1326,882,1322,887,1313,896,1307,894,1294,904,1278,917,1268,920,1255,941,1254,948,1242,957,1241,963,1236,963,1226,967,1223,966,1203,979,1189,988,1173,990,1139,1005,1118]},{"n":"Rosthaven","o":null,"p":[511,1176,509,1158,499,1141,499,1135,485,1127,467,1123,455,1129,446,1129,442,1133,405,1134,399,1143,402,1151,416,1154,416,1158,411,1161,416,1172,432,1181,444,1180,461,1188,493,1184]},{"n":"","o":null,"p":[307,1183,306,1206,323,1228,345,1227,370,1232,402,1210,401,1204,390,1197,385,1185,369,1182,349,1165,338,1173]},{"n":"The Shiering Forest","o":null,"p":[180,1182,177,1201,172,1207,172,1224,185,1241,188,1259,185,1273,189,1283,209,1299,212,1324,232,1341,231,1354,239,1364,252,1366,260,1373,274,1374,290,1371,294,1366,300,1366,311,1373,319,1372,327,1366,361,1369,382,1383,398,1378,403,1370,419,1371,426,1365,433,1365,444,1359,451,1350,466,1348,471,1343,471,1334,480,1321,485,1306,478,1299,471,1262,462,1256,459,1242,447,1230,425,1226,406,1210,399,1212,393,1219,383,1221,373,1230,356,1231,347,1227,322,1225,307,1211,306,1191,300,1185,293,1188,266,1188,256,1184,250,1187,228,1187,198,1171,189,1172]},{"n":"","o":null,"p":[470,1204,459,1219,459,1233,455,1236,463,1259,472,1266,502,1269,511,1282,526,1284,542,1294,553,1294,565,1302,577,1298,581,1278,569,1268,566,1252,559,1242,530,1224,519,1224,511,1218,498,1215,480,1197]},{"n":"","o":null,"p":[703,1254,702,1239,687,1226,679,1225,678,1214,667,1206,627,1208,620,1212,602,1210,589,1223,587,1232,581,1232,575,1227,562,1239,563,1246,595,1259,603,1269,634,1280,649,1297,670,1297,675,1280,697,1274,696,1261]},{"n":"United Clans of Locars","o":null,"p":[470,1332,474,1344,509,1364,516,1381,536,1388,552,1386,592,1393,596,1400,608,1406,607,1418,627,1425,678,1425,697,1419,697,1409,684,1401,680,1381,676,1378,679,1362,685,1357,684,1351,666,1343,655,1333,644,1333,638,1326,620,1323,594,1311,577,1308,556,1296,538,1293,533,1287,519,1283,508,1285,482,1309,482,1318]},{"n":"","o":null,"p":[337,1335,340,1345,346,1348,346,1353,351,1357,395,1357,394,1342,384,1325,354,1322,342,1326]}]};
+const MAP_REGIONS=GEO.regs.map(r=>({name:r.n,owner:r.o,pts:r.p}));
+const LAND_PTS=GEO.land;
+const ptsStr=a=>{ let o=[]; for(let i=0;i<a.length;i+=2) o.push(a[i]+','+a[i+1]); return o.join(' '); };
+function polyArea(a){ let s=0; for(let i=0,n=a.length/2;i<n;i++){ const j=(i+1)%n; s+=a[2*i]*a[2*j+1]-a[2*j]*a[2*i+1]; } return Math.abs(s/2); }
+function polyCentroid(a){ let x=0,y=0,n=a.length/2; for(let i=0;i<a.length;i+=2){ x+=a[i]; y+=a[i+1]; } return [x/n,y/n]; }
+
+// ============================================================================
+// STATE & HELPERS
+// ============================================================================
+function isCoastal(x,y){ return x<18||x>86||y<10||y>88; }
+function coastDist(x,y){ if(isCoastal(x,y)) return 0; return Math.min(x-18,86-x,y-10,88-y); }
+
+function makeTown(id,name,x,y,isPlayer,allianceId){
+    const cmd=()=>({name:'Unnamed'});
+    const troops={}; Object.keys(UNITS).forEach(k=>troops[k]={count:0,prod:0});
+    return {
+        id,name,x,y,isPlayer,allianceId, isCoastal:isCoastal(x,y), taxRate:30,
+        resources:{gold:15000,oil:1000,iron:1000,coal:1000,bauxite:500,silica:500,wood:2000},
+        inventory:{steel:0,aluminium:0,glass:0,gasoline:0,ammunition:0,rifle:0,jet_engine:0,ship_hull:0,missile_body:0,nuke_core:0,ammo:0,jet_fuel:0,naval_fuel:0,rocket_fuel:0},
+        plots:Array(25).fill(null).map((_,i)=>i===0?{type:'townhall',level:1}:null),
+        troops,
+        commanders:{land:[cmd(),cmd(),cmd()],aviation:[cmd(),cmd(),cmd()],naval:[cmd(),cmd(),cmd()],launchers:[cmd(),cmd(),cmd()],special:[]},
+        research:{}, researchQueue:[], constructionQueue:[], productionQueue:[], trainingQueue:[]
+    };
+}
+
+const state = {
+    turn:1, activeCityIndex:0, playerAllianceId:'you', playerMemberName:'You', playerRoles:['r1'],
+    alliances:{
+        you:{ id:'you', name:'Your Dominion', ticker:'YOU', color:'#eab308', isPlayer:true, desc:'A rising power.', diplomacy:{}, members:[],
+            roles:[
+                {id:'r1',name:'Founder',perms:{invite:true,diplo:true,kick:true,manage:true}},
+                {id:'r2',name:'Officer',perms:{invite:true,diplo:true,kick:false,manage:false}},
+                {id:'r3',name:'Member',perms:{invite:false,diplo:false,kick:false,manage:false}}
+            ],
+            memberRoles:{'You':'r1','Ally1':'r2','Ally2':'r3'} },
+        red:{ id:'red', name:'Red Empire', ticker:'RED', color:'#ef4444', isPlayer:false, desc:'An aggressive empire.', diplomacy:{}, members:[] },
+        dun:{ id:'dun', name:'Dunmoor Pact', ticker:'DUN', color:'#0ea5e9', isPlayer:false, desc:'A defensive pact.', diplomacy:{}, members:[] }
+    },
+    cities:[ makeTown('c1','Aurelia',30.4,49.7,true,'you') ],
+    otherCities:[ makeTown('c3','Dunmoor',36.8,69.8,false,'dun'), makeTown('c4','Ravenhold',73.7,20.7,false,'red') ],
+    proposals:{outgoing:[],incoming:[]},
+    logs:[], prodTab:'refine', milTab:'overview', tradeTab:'hubs', researchSubTab:'overview',
+    atk:{target:null,force:'land'}, allianceTab:'diplomacy', mapTab:'area',
+    mapView:{zoom:1,panX:0,panY:0,initialized:false}, mapNat:null,
+    showDots:false, noUpkeep:false, lastReport:null
+};
+state.otherCities.forEach(c=>{ c.maxDef=c.defense=(c.id==='c4'?2000:500); });
+state.cities.forEach(c=>{ c.maxDef=c.defense=500; });
+state.alliances.red.members=['c4']; state.alliances.dun.members=['c3']; state.alliances.you.members=['c1'];
+state.alliances.you.diplomacy.red='war'; state.alliances.you.diplomacy.dun='none';
+state.alliances.red.diplomacy.you='war'; state.alliances.dun.diplomacy.you='none';
+// enemy garrisons so scouts have something to report
+(function(){
+    const rv=state.otherCities.find(c=>c.id==='c4'), du=state.otherCities.find(c=>c.id==='c3');
+    rv.troops.soldier.count=300; rv.troops.tank.count=40; rv.troops.jet.count=10; rv.troops.special.count=5;
+    du.troops.soldier.count=60; du.troops.special.count=1;
+})();
+
+let nextRoleId=4, editingRoleId=null, proposalIdCounter=1;
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function activeCity(){ return state.cities[state.activeCityIndex]; }
+function cityById(id){ return state.cities.find(c=>c.id===id); }
+function closeModal(id){ document.getElementById(id).classList.remove('active'); }
+function addLog(msg,type=''){ state.logs.push({turn:state.turn,msg,type}); if(state.logs.length>150) state.logs.shift(); renderLogs(); }
+function pool(city,res){ return city.resources[res]!==undefined?city.resources:city.inventory; }
+function canPay(city,cost,mult=1){ return Object.entries(cost).every(([r,a])=>(pool(city,r)[r]||0)>=a*mult); }
+function pay(city,cost,mult=1){ for(const [r,a] of Object.entries(cost)) pool(city,r)[r]-=a*mult; }
+function isAppointed(s){ return !!(s&&s.name&&s.name!=='Unnamed'); }
+function hasBuilt(city,type){ return city.plots.some(p=>p&&p.type===type&&p.level>0); }
+function hasBuilding(city,req){ if(!req) return true; return city.plots.some(p=>p&&p.type===req.building&&p.level>=req.level); }
+function researched(city,k){ return !!city.research[k]?.completed; }
+function showView(id){
+    document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.target===id));
+    document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===id));
+    if(id==='view-map') renderMap();
+}
+function townPopulation(city){
+    let pop=0,workers=0;
+    city.plots.forEach(p=>{ if(!p) return; const b=BUILDINGS_DATA[p.type]; pop+=(b.pop||0)*p.level; workers+=(b.workers||0)*p.level; });
+    return {total:pop,workers:Math.min(workers,pop),idle:Math.max(0,pop-workers)};
+}
+function townBaseProduction(city){
+    const prod={oil:0,iron:0,coal:0,bauxite:0,silica:0,wood:0};
+    city.plots.forEach(p=>{ if(!p) return; const b=BUILDINGS_DATA[p.type]; if(!b.production) return; for(const [r,a] of Object.entries(b.production)) prod[r]+=a*p.level; });
+    if(researched(city,'trade_agreements')) for(const r in prod) prod[r]=Math.floor(prod[r]*1.1);
+    return prod;
+}
+function townProduction(city){
+    const base=townBaseProduction(city), pop=townPopulation(city), tax=city.taxRate/100, m=1-tax;
+    const out={gold:Math.floor(pop.idle*2*tax*2)};
+    for(const r in base) out[r]=Math.floor(base[r]*m);
+    return out;
+}
+function townUpkeep(city){
+    if(state.noUpkeep) return {final:0,reduction:0};
+    let base=0;
+    for(const k in city.troops){
+        let up=UNITS[k].upkeep; const f=UNITS[k].force;
+        if(f==='land'&&researched(city,'land_upkeep')) up*=.9;
+        if(f==='aviation'&&researched(city,'aviation_upkeep')) up*=.9;
+        if(f==='naval'&&researched(city,'naval_upkeep')) up*=.9;
+        if(f==='launchers'&&researched(city,'launcher_upkeep')) up*=.9;
+        if(f==='special'&&researched(city,'special_upkeep')) up*=.85;
+        if(researched(city,'diplo_upkeep')) up*=.9;
+        base+=city.troops[k].count*up;
+    }
+    const bCount=city.plots.filter(p=>p&&p.type==='barracks'&&p.level>0).length;
+    let red=0; for(let i=0;i<bCount;i++) red+=0.05/Math.pow(4,i);
+    red=Math.min(red,.8);
+    return {final:Math.max(0,Math.floor(base*(1-red))),reduction:Math.floor(red*100)};
+}
+function getBuildingCost(key,level){ const b=BUILDINGS_DATA[key],m=Math.pow(b.costMult,level-1),c={}; for(const [r,base] of Object.entries(b.baseCost)) c[r]=Math.floor(base*m); return c; }
+function getBuildingTime(key,level){ const b=BUILDINGS_DATA[key]; return level===1?b.baseTime:Math.floor(b.baseTime*Math.pow(b.timeMult,level-1)); }
+function formatCost(cost){ const p=[]; if(cost.gold) p.push(cost.gold+'g'); for(const r of ['oil','iron','coal','bauxite','silica','wood','steel','aluminium','glass']) if(cost[r]) p.push(cost[r]+' '+r); return p.join(', ')||'Free'; }
+function forceBonus(city,fk){
+    let bonus=0;
+    FORCES[fk].cmdResearches.forEach((rid,i)=>{ if(researched(city,rid)&&isAppointed(city.commanders[fk][i])) bonus+=FORCES[fk].cmdBonus[i]; });
+    return bonus;
+}
+function getUnitProductionCap(city,unitKey){
+    const unit=UNITS[unitKey], bt=UNIT_BUILDING_MAP[unitKey];
+    let total=0,count=0;
+    city.plots.forEach(p=>{ if(p&&p.type===bt&&p.level>0){ total+=p.level; count++; } });
+    if(!count) return 0;
+    let cap=Math.min(total,unit.cap*count);
+    if(unit.force==='land'&&researched(city,'land_cap')) cap=Math.floor(cap*1.5);
+    return cap;
+}
+
+// ============================================================================
+// PERMISSIONS & DIPLOMACY
+// ============================================================================
+function hasPerm(perm){
+    const a=state.alliances[state.playerAllianceId];
+    if(!a.roles) return true;
+    return a.roles.some(r=>state.playerRoles.includes(r.id)&&r.perms[perm]);
+}
+function relationBetween(a,b){ if(a===b) return 'confederation'; const x=state.alliances[a]; return x&&x.diplomacy[b]||'none'; }
+function isAttackable(aid){ return RELATIONS[relationBetween(state.playerAllianceId,aid)].attackable; }
+
+function requestRelation(target,rel){
+    const me=state.playerAllianceId, current=relationBetween(me,target), T=state.alliances[target].ticker;
+    if(!hasPerm('diplo')){ alert("You don't have permission to conduct diplomacy."); return renderAll(); }
+    if(rel===current) return;
+    if(rel==='war'){
+        if(!confirm(`Declare WAR on [${T}]? This triggers any pacts they have.`)) return renderAll();
+        declareWarBetween(me,target); return renderAll();
+    }
+    if(rel==='none'){
+        if(!confirm(`Drop all relations with [${T}]?`)) return renderAll();
+        state.alliances[me].diplomacy[target]='none'; state.alliances[target].diplomacy[me]='none';
+        addLog(`[${state.alliances[me].ticker}] drops relations with [${T}] to None.`,'gold'); return renderAll();
+    }
+    if(state.proposals.outgoing.some(p=>p.target===target)){ alert('You already have a pending proposal to that alliance.'); return renderAll(); }
+    if(!confirm(`Send a proposal for ${RELATIONS[rel].name} to [${T}]? They must accept.`)) return renderAll();
+    const proposal={id:'p'+(proposalIdCounter++),from:me,target,rel,fromMember:state.playerMemberName,turn:state.turn};
+    state.proposals.outgoing.push(proposal);
+    addLog(`[${state.alliances[me].ticker}] proposes ${RELATIONS[rel].name} to [${T}].`,'gold');
+    if(!state.alliances[target].isPlayer) aiRespondToProposal(proposal);
+    renderAll();
+}
+function aiRespondToProposal(proposal){
+    const target=state.alliances[proposal.target];
+    const curRank=(RELATIONS[relationBetween(proposal.target,proposal.from)]||{rank:-1}).rank;
+    const newRank=RELATIONS[proposal.rel].rank;
+    let accept;
+    if(target.id==='red') accept=newRank<=RELATIONS.nap.rank;
+    else if(target.id==='dun') accept=newRank<=RELATIONS.mdap.rank||curRank<0;
+    else accept=newRank>curRank;
+    state.proposals.outgoing=state.proposals.outgoing.filter(p=>p.id!==proposal.id);
+    if(accept){
+        state.alliances[proposal.from].diplomacy[proposal.target]=proposal.rel;
+        state.alliances[proposal.target].diplomacy[proposal.from]=proposal.rel;
+        addLog(`[${target.ticker}] ACCEPTED ${RELATIONS[proposal.rel].name}.`,'green');
+        if(RELATIONS[proposal.rel].military) checkCascadeForNewPact(proposal.from,proposal.target);
+    } else addLog(`[${target.ticker}] REJECTED ${RELATIONS[proposal.rel].name}.`,'red');
+}
+function checkCascadeForNewPact(a,b){
+    for(const other in state.alliances[a].diplomacy){
+        if(state.alliances[a].diplomacy[other]==='war'&&other!==b&&relationBetween(b,other)!=='war'){
+            addLog(`[${state.alliances[b].ticker}] inherits war with [${state.alliances[other].ticker}] via pact!`,'red');
+            state.alliances[b].diplomacy[other]='war'; state.alliances[other].diplomacy[b]='war';
+        }
+    }
+}
+function acceptProposal(id){
+    const p=state.proposals.incoming.find(x=>x.id===id); if(!p) return;
+    if(!hasPerm('diplo')) return alert("No permission.");
+    state.proposals.incoming=state.proposals.incoming.filter(x=>x.id!==id);
+    state.alliances[p.from].diplomacy[p.target]=p.rel; state.alliances[p.target].diplomacy[p.from]=p.rel;
+    addLog(`Accepted ${RELATIONS[p.rel].name} from [${state.alliances[p.from].ticker}].`,'green');
+    if(RELATIONS[p.rel].military) checkCascadeForNewPact(p.from,p.target);
+    renderAll();
+}
+function rejectProposal(id){
+    const p=state.proposals.incoming.find(x=>x.id===id); if(!p) return;
+    if(!hasPerm('diplo')) return alert("No permission.");
+    state.proposals.incoming=state.proposals.incoming.filter(x=>x.id!==id);
+    addLog(`Rejected ${RELATIONS[p.rel].name} from [${state.alliances[p.from].ticker}].`,'red'); renderAll();
+}
+function triggerMMAP(aggressor,victim,seen=new Set()){
+    seen.add(victim);
+    for(const aid in state.alliances){
+        if(aid===aggressor||aid===victim||seen.has(aid)) continue;
+        const rel=relationBetween(aid,victim);
+        if(rel==='mmap'||rel==='mmdap'||rel==='confederation'){
+            if(relationBetween(aid,aggressor)==='war') continue;
+            state.alliances[aid].diplomacy[aggressor]='war'; state.alliances[aggressor].diplomacy[aid]='war';
+            addLog(`[${state.alliances[aid].ticker}] invokes ${RELATIONS[rel].name} against [${state.alliances[aggressor].ticker}]!`,'red');
+            triggerMMAP(aggressor,aid,seen);
+        }
+    }
+}
+function declareWarBetween(a,b){
+    state.alliances[a].diplomacy[b]='war'; state.alliances[b].diplomacy[a]='war';
+    state.proposals.outgoing=state.proposals.outgoing.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
+    state.proposals.incoming=state.proposals.incoming.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
+    addLog(`[${state.alliances[a].ticker}] declares war on [${state.alliances[b].ticker}]!`,'red');
+    triggerMMAP(b,a);
+}
+
+// ============================================================================
+// RENDERING
+// ============================================================================
+function renderTopBar(){
+    const city=activeCity(), prod=townProduction(city), up=townUpkeep(city);
+    document.getElementById('res-gold').textContent=Math.floor(city.resources.gold);
+    const R=['oil','iron','coal','bauxite','silica','wood'];
+    R.forEach(r=>document.getElementById('res-'+r).textContent=Math.floor(city.resources[r]));
+    document.getElementById('res-upkeep').textContent=up.final+'g';
+    const setRate=(id,v)=>{ const e=document.getElementById(id); e.textContent=(v>=0?'+':'')+v; e.classList.toggle('neg',v<0); };
+    setRate('res-gold-rate',prod.gold-up.final);
+    R.forEach(r=>setRate('res-'+r+'-rate',prod[r]));
+    document.getElementById('turn-val').textContent=state.turn;
+    document.getElementById('tax-val').textContent=city.taxRate;
+}
+
+function renderCities(){
+    const city=activeCity();
+    const tabs=document.getElementById('city-selector'); tabs.innerHTML='';
+    state.cities.forEach((c,idx)=>{
+        const div=document.createElement('div'); div.className='list-item'; div.style.padding='4px 10px'; div.style.cursor='pointer';
+        if(idx===state.activeCityIndex) div.style.borderColor='#eab308';
+        div.innerHTML=`<strong>${esc(c.name)}</strong> <span style="color:#9ca3af;margin-left:10px;" class="rename">[Edit]</span>`;
+        div.querySelector('.rename').onclick=e=>{ e.stopPropagation(); renameCity(idx); };
+        div.onclick=()=>{ state.activeCityIndex=idx; renderAll(); };
+        tabs.appendChild(div);
+    });
+    const pop=townPopulation(city), prod=townProduction(city), up=townUpkeep(city), net=prod.gold-up.final;
+    document.getElementById('active-city-header').innerHTML=`
+        <div style="background:#222;padding:8px;border:1px solid #444;">
+            <div class="flex-between"><div><strong style="color:#eab308;">${esc(city.name)}</strong> <span class="text-muted">(${city.x.toFixed(0)}, ${city.y.toFixed(0)})</span> ${city.isCoastal?'<span class="text-gold">(Coastal)</span>':'<span class="text-muted">(Inland)</span>'}</div>
+            <div class="text-muted">Plots: ${city.plots.filter(p=>p).length}/25</div></div>
+            <div style="margin-top:6px;display:flex;gap:16px;flex-wrap:wrap;font-size:11px;">
+                <span>Population: <strong>${pop.total}</strong> (idle ${pop.idle}, workers ${pop.workers})</span>
+                <span>Net gold/turn: <strong class="${net<0?'text-red':'text-green'}">${net}</strong></span>
+                <span>Upkeep: <strong class="text-red">${up.final}g</strong>${up.reduction?` (-${up.reduction}% barracks)`:''}</span>
+            </div></div>`;
+    document.getElementById('city-warning').innerHTML=net<0?`<div class="warning-box">Net gold ${net}/turn. Troops disband when gold runs out.</div>`:'';
+    const container=document.getElementById('plots-container'); container.innerHTML='';
+    city.plots.forEach((plot,index)=>{
+        const div=document.createElement('div');
+        if(!plot){ div.className='plot empty'; div.innerHTML='<span>+ Construct</span>'; div.onclick=()=>openBuildModal(index); }
+        else {
+            div.className='plot';
+            const b=BUILDINGS_DATA[plot.type];
+            const isBuilding=city.constructionQueue.some(q=>q.plotIndex===index);
+            const q=city.constructionQueue.find(q=>q.plotIndex===index);
+            const isMax=plot.level>=b.maxLevel, target=plot.level+1;
+            const cost=getBuildingCost(plot.type,target), time=getBuildingTime(plot.type,target);
+            let prodInfo='';
+            if(b.production) prodInfo=`<div class="text-green" style="font-size:10px;">${Object.entries(b.production).map(([r,a])=>`+${a*plot.level} ${r}`).join(', ')}</div>`;
+            const noDemo=isBuilding||(plot.type==='townhall'&&plot.level<=1);
+            div.innerHTML=`
+                <div class="plot-header"><span>${b.name}</span><span class="text-gold">Lv.${plot.level}</span></div>
+                <div class="text-muted" style="margin-bottom:4px;font-size:10px;flex-grow:1;">${b.desc}</div>
+                <div class="text-muted" style="font-size:10px;">Pop +${(b.pop||0)*plot.level} / Workers ${(b.workers||0)*plot.level}</div>
+                ${prodInfo}
+                <div class="plot-costs">${isBuilding?`Building Lv.${q.level}: ${q.finishTurn-state.turn}t left`:'Next: '+(isMax?'Max':formatCost(cost))}</div>
+                <div class="plot-time">${isMax||isBuilding?'':`Time: ${time}t`}</div>
+                <div class="flex-row" style="gap:4px;">
+                    <button class="btn" onclick="upgradeBuilding('${city.id}',${index})" ${isBuilding||isMax?'disabled':''}>${isBuilding?'Building...':isMax?'Max':'Upgrade'}</button>
+                    <button class="btn danger small" onclick="demolishBuilding('${city.id}',${index})" ${noDemo?'disabled':''}>Demolish</button>
+                </div>`;
+        }
+        container.appendChild(div);
+    });
+    const nextCost=1000*state.cities.length, btn=document.getElementById('found-city-btn');
+    btn.textContent=`Found New City (${nextCost}g)`; btn.disabled=city.resources.gold<nextCost;
+}
+
+function setProdTab(tab){ state.prodTab=tab; renderProduction(); }
+function renderProduction(){
+    document.querySelectorAll('#view-production .sub-tab').forEach(t=>t.classList.remove('active'));
+    const el=document.getElementById('prod-tab-'+state.prodTab); if(el) el.classList.add('active');
+    const city=activeCity(), box=document.getElementById('prod-subview');
+    const group=recipes=>{
+        let html='';
+        for(const [key,r] of Object.entries(recipes)){
+            const hasB=hasBuilt(city,r.req), can=canPay(city,r.cost);
+            html+=`<div class="list-item"><div class="list-item-info">
+                <strong>${r.name} (x${r.out})</strong>
+                <span class="text-muted">Cost: ${Object.entries(r.cost).map(([k,v])=>v+' '+k).join(', ')} | ${r.time}t</span>
+                <span class="text-muted" style="color:${hasB?'#22c55e':'#ef4444'};">Building: ${BUILDINGS_DATA[r.req].name}${hasB?'':' (missing)'}</span></div>
+                <div class="flex-row"><input type="number" id="prod-amt-${key}" value="10" min="1" style="width:50px;">
+                <button class="btn" onclick="startProduction('x','${key}','prod-amt-${key}')" ${!can||!hasB?'disabled':''}>Make</button></div></div>`;
+        }
+        return html;
+    };
+    const queued=city.productionQueue.length?`<h3 style="margin-top:12px;">In Production</h3>`+city.productionQueue.map(q=>`<div class="text-muted">${q.amt} ${q.item} — ${q.finishTurn-state.turn}t left</div>`).join(''):'';
+    if(state.prodTab==='refine') box.innerHTML=`<p class="text-muted" style="margin-bottom:8px;">Consumes raw resources from ${esc(city.name)}.</p>${group(REFINE_RECIPES)}${queued}`;
+    else if(state.prodTab==='materials') box.innerHTML=`<p class="text-muted" style="margin-bottom:8px;">Consumes refined materials.</p>${group(MATERIAL_RECIPES)}${queued}`;
+    else if(state.prodTab==='ammo') box.innerHTML=`<p class="text-muted" style="margin-bottom:8px;">Ammunition is consumed when you launch attacks.</p>${group(AMMO_RECIPES)}${queued}`;
+    else {
+        let html='<h3>Equipment & Ammo Stockpile</h3>';
+        for(const [k,v] of Object.entries(city.inventory)) if(v>0) html+=`<div style="display:inline-block;margin:2px;background:#222;padding:3px 8px;border:1px solid #444;font-size:11px;">${k}: <strong>${v}</strong></div>`;
+        if(!Object.values(city.inventory).some(v=>v>0)) html+='<div class="text-muted">Empty.</div>';
+        box.innerHTML=html+queued;
+    }
+}
+
+function setMilTab(tab){ state.milTab=tab; renderMilitary(); }
+function renderMilitary(){
+    document.querySelectorAll('#view-military .sub-tab').forEach(t=>t.classList.remove('active'));
+    const el=document.getElementById('mil-tab-'+state.milTab); if(el) el.classList.add('active');
+    const city=activeCity(), box=document.getElementById('mil-subview');
+    if(state.milTab==='overview'){
+        let html='<h3>Standing Forces</h3>';
+        for(const [fk,force] of Object.entries(FORCES)){
+            let total=0; force.units.forEach(u=>total+=city.troops[u].count);
+            const cmdUnlocked=force.cmdResearches.filter(r=>researched(city,r)).length;
+            html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;">
+                <div class="flex-between" style="width:100%;"><div><span class="force-badge">[${force.name}]</span></div>
+                <div class="text-muted">Units: <strong>${total}</strong> | Commanders: <strong>${cmdUnlocked}/${force.cmdResearches.length}</strong> | Bonus: <strong class="text-gold">+${forceBonus(city,fk)}%</strong></div></div>
+                <div style="margin-top:4px;font-size:11px;">${force.units.map(u=>`${UNITS[u].name}: <strong>${city.troops[u].count}</strong>`).join(' &nbsp; ')}</div></div>`;
+        }
+        html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;"><div><span class="force-badge">[Diplomatic Units]</span></div>
+            <div style="margin-top:4px;font-size:11px;">${['scout','thief','breaker'].map(u=>`${UNITS[u].name}: <strong>${city.troops[u].count}</strong>`).join(' &nbsp; ')}</div></div>`;
+        if(city.trainingQueue.length) html+='<h3 style="margin-top:12px;">In Training</h3>'+city.trainingQueue.map(q=>`<div class="text-muted">${q.amt} ${UNITS[q.unit].name} — ${q.finishTurn-state.turn}t left</div>`).join('');
+        box.innerHTML=html;
+    }
+    else if(state.milTab==='production'){
+        let html='<p class="text-muted" style="margin-bottom:8px;">Capacity depends on the number and level of required buildings in this town. Cycle resets each turn.</p>';
+        for(const [key,u] of Object.entries(UNITS)){
+            if(u.force==='trade'||u.force==='diplo') continue;
+            const techOk=researched(city,u.tech), bt=UNIT_BUILDING_MAP[key];
+            const bCount=city.plots.filter(p=>p&&p.type===bt&&p.level>0).length, bOk=bCount>0;
+            const reqHtml=Object.entries(u.req).map(([i,a])=>`<span style="color:${city.inventory[i]>=a?'#ddd':'#ef4444'}">${a} ${i}</span>`).join(', ');
+            const cap=getUnitProductionCap(city,key), used=city.troops[key].prod, capColor=used>=cap&&cap>0?'#ef4444':'#22c55e';
+            html+=`<div class="list-item"><div class="list-item-info">
+                <div><span class="force-badge">[${FORCES[u.force].name}]</span> <strong>${u.name}</strong></div>
+                <span class="text-muted">Build cost: ${reqHtml}</span>
+                <span class="text-muted">Str ${u.str} | Upkeep ${u.upkeep}g | ${u.time}t | Attack cost: ${u.ammo.per} ${u.ammo.resource}/unit</span>
+                <span class="text-muted" style="color:${bOk?'#22c55e':'#ef4444'};">${BUILDINGS_DATA[bt].name}s: ${bCount}/${BUILDINGS_DATA[bt].limit} (Cap: ${cap}/cycle)</span>
+                <div style="font-size:10px;margin-top:2px;">Produced this cycle: <strong style="color:${capColor}">${used}/${cap}</strong><div class="cap-bar"><div class="cap-fill" style="width:${cap>0?Math.min(100,used/cap*100):0}%;background:${capColor};"></div></div></div></div>
+                <div class="flex-row"><input type="number" id="train-amt-${key}" value="1" min="1" style="width:50px;">
+                <button class="btn" onclick="trainTroops('${key}')" ${!techOk||!bOk||used>=cap?'disabled':''}>${!techOk?'Locked':!bOk?'Need '+BUILDINGS_DATA[bt].name:used>=cap?'Capped':'Train'}</button></div></div>`;
+        }
+        box.innerHTML=html;
+    }
+    else if(state.milTab==='commanders'){
+        let html='<p class="text-muted" style="margin-bottom:8px;">Each force has up to 3 commanders. Unlock slots via research, then appoint them.</p>';
+        for(const [fk,force] of Object.entries(FORCES)){
+            if(!force.cmdResearches.length) continue;
+            html+=`<h3><span class="force-badge">[${force.name}]</span></h3><div class="grid-3">`;
+            force.cmdResearches.forEach((rid,i)=>{
+                const slot=city.commanders[fk][i], bonus=force.cmdBonus[i];
+                if(!researched(city,rid)) html+=`<div class="cmd-card empty">🔒 Slot ${i+1}<br><span style="font-size:10px;">Research: ${RESEARCH_DATA[rid].name}</span></div>`;
+                else if(isAppointed(slot)) html+=`<div class="cmd-card"><input type="text" class="cmd-name-input" value="${esc(slot.name)}" onchange="renameCommander('${fk}',${i},this.value)"><div class="text-muted" style="font-size:10px;">+${bonus}% ${force.name}</div><button class="btn danger small" onclick="retireCommander('${fk}',${i})">Retire</button></div>`;
+                else html+=`<div class="cmd-card"><div class="text-muted" style="font-size:11px;">Slot ${i+1} empty (+${bonus}%)</div><button class="btn primary small" onclick="appointCommander('${fk}',${i})">Appoint</button></div>`;
+            });
+            html+='</div>';
+        }
+        box.innerHTML=html;
+    }
+    else if(state.milTab==='diplo') renderDiploPanel(box,city);
+    else renderAttackPanel(box,city);
+}
+
+function renderDiploPanel(box,city){
+    const bOk=hasBuilt(city,'intel_center');
+    let html=`<p class="text-muted" style="margin-bottom:8px;">Trained at the Intel Center (needs Special Operations research). Send them by clicking an enemy city on the World Map (turn on "Show Cities").<br>
+        <strong>Scouts</strong> reveal a city's units · <strong>Thieves</strong> steal resources and bring them home · <strong>Breakers</strong> are not functional yet.</p>`;
+    ['scout','thief','breaker'].forEach(key=>{
+        const u=UNITS[key], techOk=researched(city,u.tech);
+        const cap=getUnitProductionCap(city,key), used=city.troops[key].prod, capColor=used>=cap&&cap>0?'#ef4444':'#22c55e';
+        const reqHtml=Object.entries(u.req).map(([i,a])=>`<span style="color:${(city.inventory[i]||0)>=a?'#ddd':'#ef4444'}">${a} ${i}</span>`).join(', ');
+        html+=`<div class="list-item"><div class="list-item-info">
+            <div><span class="force-badge">[Diplomatic]</span> <strong>${u.name}</strong> <span class="text-muted">(owned: ${city.troops[key].count})</span></div>
+            <span class="text-muted">Build cost: ${reqHtml}</span>
+            <span class="text-muted">Upkeep ${u.upkeep}g | ${u.time}t</span>
+            <span class="text-muted" style="color:${bOk?'#22c55e':'#ef4444'};">Intel Centers needed (Cap: ${cap}/cycle)</span>
+            <div style="font-size:10px;margin-top:2px;">Produced this cycle: <strong style="color:${capColor}">${used}/${cap}</strong><div class="cap-bar"><div class="cap-fill" style="width:${cap>0?Math.min(100,used/cap*100):0}%;background:${capColor};"></div></div></div></div>
+            <div class="flex-row"><input type="number" id="train-amt-${key}" value="1" min="1" style="width:50px;">
+            <button class="btn" onclick="trainTroops('${key}')" ${!techOk||!bOk||used>=cap?'disabled':''}>${!techOk?'Locked':!bOk?'Need Intel Center':used>=cap?'Capped':'Train'}</button></div></div>`;
+    });
+    box.innerHTML=html;
+}
+
+function renderAttackPanel(box,city){
+    const targets=state.otherCities.filter(c=>isAttackable(c.allianceId));
+    if(!targets.length){ box.innerHTML='<div class="text-muted">No attackable targets. All relations are protected or no enemy cities remain — change relations in the Alliance tab.</div>'; return; }
+    if(!targets.some(e=>e.id===state.atk.target)) state.atk.target=targets[0].id;
+    box.innerHTML=`<p class="text-muted" style="margin-bottom:8px;">Attacking from <strong>${esc(city.name)}</strong>. Attacking a NAP or None city declares war on its alliance. Reduce defense to 0 to capture the city.</p>
+    <div class="list-item"><label>Target: <select id="atk-target" onchange="state.atk.target=this.value">${targets.map(e=>{
+        const rel=relationBetween(state.playerAllianceId,e.allianceId);
+        return `<option value="${e.id}" ${e.id===state.atk.target?'selected':''}>${esc(e.name)} [${state.alliances[e.allianceId].ticker}] — ${RELATIONS[rel].name} — Def ${Math.floor(e.defense)}</option>`;
+    }).join('')}</select></label></div>
+    <div class="list-item"><label>Force: <select id="atk-force" onchange="state.atk.force=this.value;renderUnitPicker()">${Object.entries(FORCES).filter(([k,f])=>f.units.length).map(([k,f])=>`<option value="${k}" ${k===state.atk.force?'selected':''}>${f.name}</option>`).join('')}</select></label></div>
+    <div id="atk-units"></div>`;
+    renderUnitPicker();
+}
+function renderUnitPicker(){
+    const city=activeCity(), fk=document.getElementById('atk-force').value, force=FORCES[fk];
+    const hasShipyard=hasBuilt(city,'shipyard');
+    let html='';
+    if(fk==='naval') html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;background:#1a1a1a;border-color:#555;"><strong>Naval Attack Options</strong>
+        <div style="font-size:11px;margin-top:4px;color:${hasShipyard?'#22c55e':'#ef4444'};">Shipyard: ${hasShipyard?'YES':'NO (build one to launch naval attacks)'}</div>
+        <div style="font-size:11px;margin-top:2px;">Warships can hit targets within 12 of the coast. Carriers strike anywhere with loaded jets (max 5 per carrier).</div></div>`;
+    force.units.filter(u=>u!=='transport').forEach(u=>{
+        const unit=UNITS[u], available=city.troops[u].count, ar=unit.ammo.resource, stock=city.inventory[ar]||0;
+        let maxSend=Math.min(available,Math.floor(stock/unit.ammo.per)), disabled=maxSend<=0, btn='Send';
+        if(fk==='naval'&&!hasShipyard){ maxSend=0; disabled=true; btn='No Shipyard'; }
+        else if(u==='carrier') btn='Load & Strike';
+        html+=`<div class="list-item"><div class="list-item-info"><strong>${unit.name}</strong>
+            <span class="text-muted">Available: ${available} | Ammo: ${stock} ${ar} | Max sendable: <strong class="text-gold">${maxSend}</strong></span></div>
+            <div class="flex-row">${u==='carrier'?`<input type="number" id="atk-jet-load" value="1" min="0" style="width:50px;" title="Jets to load (5 per carrier)">`:''}
+            <input type="number" id="atk-amt-${u}" value="0" min="0" max="${maxSend}" style="width:60px;">
+            <button class="btn primary" onclick="launchSingle('${fk}','${u}')" ${disabled?'disabled':''}>${btn}</button></div></div>`;
+    });
+    document.getElementById('atk-units').innerHTML=html||'<div class="text-muted">No units in this force.</div>';
+}
+
+function setTradeTab(tab){ state.tradeTab=tab; renderTrades(); }
+function renderTrades(){
+    document.querySelectorAll('#view-trades .sub-tab').forEach(t=>t.classList.remove('active'));
+    const el=document.getElementById('trade-tab-'+state.tradeTab); if(el) el.classList.add('active');
+    const city=activeCity(), box=document.getElementById('trade-subview');
+    const vehicleCard=(v,big)=>{
+        const unit=UNITS[v], techOk=researched(city,unit.tech), count=city.troops[v].count, used=city.troops[v].prod, cap=getUnitProductionCap(city,v);
+        const dis=!techOk||used>=cap||cap<=0;
+        return `<div class="list-item"><div class="list-item-info"><strong>${unit.name}</strong>
+            ${big?`<span class="text-muted">Cost: ${Object.entries(unit.req).map(([k,a])=>a+' '+k).join(', ')}</span>`:''}
+            <span class="text-muted">Owned: ${count} | Cycle: ${used}/${cap}</span></div>
+            <button class="btn ${big?'primary':'small'}" onclick="buildTradeVehicle('${v}')" ${dis?'disabled':''}>${!techOk?'Locked':dis?'Capped':'Build'}</button></div>`;
+    };
+    if(state.tradeTab==='hubs'){
+        if(!hasBuilt(city,'trade_hub')){ box.innerHTML=`<div class="warning-box">You need a finished Trade Hub in this city to access local traders.</div><p class="text-muted">Build one from City Management (requires Trade Hubs research).</p>`; return; }
+        const hub=city.plots.find(p=>p&&p.type==='trade_hub'&&p.level>0);
+        const mult=1+(researched(city,'trade_profit_1')?.1:0)+(researched(city,'trade_profit_2')?.2:0);
+        let html=`<h3>Traders at ${esc(city.name)} Hub (Lv.${hub.level})</h3><div class="grid-3">`;
+        TRADE_OFFERS.forEach((o,idx)=>{
+            const have=city.inventory[o.costRes]||0, hasV=city.troops[o.vec].count>=1;
+            html+=`<div class="cmd-card"><div style="font-weight:bold;color:#eab308;">Offer #${idx+1}</div>
+                <div class="text-muted" style="font-size:11px;">Sell ${o.costAmt} ${o.costRes} for <strong>${Math.floor(o.amt*mult)} Gold</strong></div>
+                <div class="text-muted" style="font-size:10px;">Stock: ${have} | Needs 1x ${UNITS[o.vec].name} (${hasV?'have '+city.troops[o.vec].count:'none'})</div>
+                <button class="btn primary small" onclick="acceptTrade(${idx})" ${have<o.costAmt||!hasV?'disabled':''}>Accept</button></div>`;
+        });
+        box.innerHTML=html+`</div><h3 style="margin-top:15px;">Cargo Fleet</h3><div class="grid-3">${['cargo_van','cargo_ship','cargo_plane'].map(v=>vehicleCard(v,false)).join('')}</div>`;
+    } else box.innerHTML=`<h3>Cargo Fleet & Logistics</h3><p class="text-muted" style="margin-bottom:8px;">Cargo vehicles are consumed by trade offers.</p><div class="grid-2">${['cargo_van','cargo_ship','cargo_plane'].map(v=>vehicleCard(v,true)).join('')}</div>`;
+}
+
+function renderResearch(){
+    const city=activeCity();
+    document.getElementById('research-queue-badge').textContent=`Queue: ${city.researchQueue.length}/2`;
+    const cats=['Overview','Infrastructure','Land Forces','Aviation Forces','Naval Forces','Warhead Forces','Special Forces','Trade','Diplomacy'];
+    document.getElementById('research-tabs-container').innerHTML=cats.map(cat=>{
+        const id=cat.replace(/\s+/g,'-').toLowerCase();
+        return `<button class="sub-tab ${state.researchSubTab===id?'active':''}" onclick="setResearchSubTab('${id}')">${cat}</button>`;
+    }).join('');
+    const ov=document.getElementById('research-subview-overview'), tr=document.getElementById('research-subview-tree');
+    if(state.researchSubTab==='overview'){ ov.style.display='block'; tr.style.display='none'; renderResearchOverview(); }
+    else { ov.style.display='none'; tr.style.display='block'; renderResearchTree(state.researchSubTab); }
+}
+function setResearchSubTab(t){ state.researchSubTab=t; renderResearch(); }
+function renderResearchOverview(){
+    const city=activeCity();
+    document.getElementById('research-active-queue').innerHTML=city.researchQueue.length?city.researchQueue.map(q=>{
+        const r=RESEARCH_DATA[q.key];
+        return `<div class="research-overview-item" style="display:flex;justify-content:space-between;align-items:center;"><div><strong>${r.name}</strong> <span class="text-muted">(${r.cat})</span><div class="text-muted" style="font-size:11px;">${r.desc}</div></div><div class="text-gold">${q.finishTurn-state.turn}t left</div></div>`;
+    }).join(''):'<div class="text-muted">No active research in this town.</div>';
+    const recent=Object.entries(city.research).filter(([k,v])=>v&&v.completed).map(([k,v])=>({name:RESEARCH_DATA[k].name,cat:RESEARCH_DATA[k].cat,turn:v.completedTurn||0})).sort((a,b)=>b.turn-a.turn).slice(0,5);
+    document.getElementById('research-recent-completed').innerHTML=recent.length?recent.map(r=>`<div class="research-overview-item" style="display:flex;justify-content:space-between;opacity:.9;"><div><strong>${r.name}</strong> <span class="text-muted">(${r.cat})</span></div><div class="text-gold">Turn ${r.turn}</div></div>`).join(''):'<div class="text-muted">None yet in this town.</div>';
+}
+function renderResearchTree(categoryId){
+    const city=activeCity(), c=document.getElementById('research-tree-container');
+    const catName=categoryId.split('-').map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(' ');
+    let html=`<h3>${catName} Research</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">`;
+    for(const [key,r] of Object.entries(RESEARCH_DATA)){
+        if(r.cat!==catName) continue;
+        const isComp=researched(city,key), isQ=city.researchQueue.some(q=>q.key===key), reqMet=hasBuilding(city,r.reqBuilding);
+        const dis=isComp||isQ||!reqMet||city.resources.gold<r.cost||city.researchQueue.length>=2;
+        html+=`<div class="research-tree-card" style="${isComp?'opacity:.5;':''}"><div style="font-weight:bold;">${r.name}</div>
+            <div class="text-muted" style="font-size:10px;margin-bottom:4px;">${r.desc}</div>
+            ${r.reqBuilding?`<div class="${reqMet?'text-green':'text-red'}" style="font-size:10px;">Req: ${BUILDINGS_DATA[r.reqBuilding.building].name} Lv.${r.reqBuilding.level}</div>`:''}
+            <div class="flex-between" style="margin-top:6px;font-size:11px;"><span class="text-gold">${r.cost}g</span><span class="text-muted">${r.time}t</span></div>
+            <button class="btn" style="margin-top:6px;" onclick="startResearch('${key}')" ${dis?'disabled':''}>${isComp?'Done':isQ?'Queued':'Start'}</button></div>`;
+    }
+    c.innerHTML=html+'</div>';
+}
+
+// ============================================================================
+// ALLIANCE TAB
+// ============================================================================
+function setAllianceTab(t){ state.allianceTab=t; renderAlliance(); }
+function renderAlliance(){
+    // don't wipe the rich-text editor while the user is typing in it
+    const ed=document.getElementById('alliance-desc-editor');
+    if(ed&&document.activeElement===ed) return;
+    const c=document.getElementById('alliance-container'), me=state.alliances[state.playerAllianceId];
+    const canDiplo=hasPerm('diplo'), canManage=hasPerm('manage'), canInvite=hasPerm('invite'), canKick=hasPerm('kick');
+    let content=''; const tab=state.allianceTab;
+    if(tab==='profile'){
+        content=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:8px;"><h3>[${esc(me.ticker)}] ${esc(me.name)}</h3>
+        ${canManage?`<div class="flex-row" style="gap:8px;width:100%;">
+            <label style="flex:1;">Name: <input type="text" id="edit-alli-name" value="${esc(me.name)}" style="width:100%;"></label>
+            <label style="width:80px;">Ticker: <input type="text" id="edit-alli-ticker" value="${esc(me.ticker)}" maxlength="4" style="width:100%;"></label>
+            <label style="width:80px;">Color: <input type="color" id="edit-alli-color" value="${me.color}" style="width:100%;height:24px;"></label></div>
+            <div style="width:100%;margin-top:8px;"><div class="rich-toolbar">
+                <button onclick="formatDoc('bold')"><b>B</b></button><button onclick="formatDoc('italic')"><i>I</i></button>
+                <button onclick="formatDoc('underline')"><u>U</u></button><button onclick="formatDoc('strikeThrough')"><s>S</s></button>
+                <button onclick="formatDoc('insertUnorderedList')">• List</button><button onclick="formatDoc('insertOrderedList')">1. List</button>
+                <button onclick="formatDoc('justifyLeft')">Left</button><button onclick="formatDoc('justifyCenter')">Center</button>
+                <button onclick="toggleSource()">&lt;/&gt; Source</button></div>
+                <div id="alliance-desc-editor" class="rich-editor" contenteditable="true" placeholder="Enter alliance description here...">${me.desc}</div>
+                <textarea id="alliance-desc-source" style="display:none;width:100%;height:150px;font-family:monospace;margin-top:4px;"></textarea></div>
+            <button class="btn success" style="margin-top:8px;" onclick="saveAllianceProfile()">Save Profile</button>`
+        :`<div class="text-muted">${me.desc||'No description.'}</div><div class="warning-box">You do not have permission to edit this alliance's profile.</div>`}</div>`;
+    }
+    else if(tab==='diplomacy'){
+        let html='<h3>Alliance Relations</h3><p class="text-muted" style="margin-bottom:8px;">War is immediate. Other relations require the other side to accept.</p>';
+        if(state.proposals.incoming.length){
+            html+='<h3 style="margin-top:10px;">Incoming Proposals</h3>';
+            state.proposals.incoming.forEach(p=>{ const f=state.alliances[p.from];
+                html+=`<div class="list-item" style="border-color:#eab308;flex-direction:column;align-items:flex-start;gap:4px;"><div><strong style="color:${f.color};">[${esc(f.ticker)}] ${esc(f.name)}</strong> proposes <strong>${RELATIONS[p.rel].name}</strong></div><div class="text-muted">${RELATIONS[p.rel].desc}</div>
+                <div class="flex-row"><button class="btn success" onclick="acceptProposal('${p.id}')" ${!canDiplo?'disabled':''}>Accept</button><button class="btn danger" onclick="rejectProposal('${p.id}')" ${!canDiplo?'disabled':''}>Reject</button></div></div>`; });
+        }
+        if(state.proposals.outgoing.length){
+            html+='<h3 style="margin-top:10px;">Outgoing Proposals</h3>';
+            state.proposals.outgoing.forEach(p=>{ const t=state.alliances[p.target];
+                html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;opacity:.8;"><div>Proposal to <strong style="color:${t.color};">[${esc(t.ticker)}] ${esc(t.name)}</strong>: <strong>${RELATIONS[p.rel].name}</strong></div><div class="text-muted">Awaiting response (sent turn ${p.turn}).</div><button class="btn danger small" onclick="cancelProposal('${p.id}')" ${!canDiplo?'disabled':''}>Cancel</button></div>`; });
+        }
+        html+='<h3 style="margin-top:10px;">Known Alliances</h3>';
+        for(const aid in state.alliances){
+            if(aid===state.playerAllianceId) continue;
+            const o=state.alliances[aid], rel=relationBetween(state.playerAllianceId,aid), ri=RELATIONS[rel];
+            const members=o.members.map(cid=>{ const ct=[...state.cities,...state.otherCities].find(cc=>cc.id===cid); return ct?ct.name:cid; }).join(', ');
+            html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;"><div class="flex-between" style="width:100%;"><div><strong style="color:${o.color};">[${esc(o.ticker)}] ${esc(o.name)}</strong></div><div class="text-muted">${esc(members)||'—'}</div></div>
+                <div class="flex-row" style="gap:8px;"><label>Relation: <select onchange="requestRelation('${aid}',this.value)" ${!canDiplo?'disabled':''}>${Object.entries(RELATIONS).map(([k,r])=>`<option value="${k}" ${k===rel?'selected':''} style="color:${r.color};">${r.name}</option>`).join('')}</select></label>
+                <span class="text-muted" style="font-size:11px;flex:1;">${ri.desc}</span></div>
+                ${state.proposals.outgoing.some(p=>p.target===aid)?'<div class="text-gold" style="font-size:10px;">Proposal pending...</div>':''}</div>`;
+        }
+        if(!canDiplo) html+='<div class="warning-box" style="margin-top:8px;">You lack the Diplomacy permission in this alliance.</div>';
+        content=html;
+    }
+    else if(tab==='members'){
+        const members=me.memberRoles||{}, roles=me.roles||[];
+        let html='<h3>Members & Roles</h3>';
+        html+=canInvite?`<div class="list-item"><input type="text" id="invite-name" placeholder="Member name" style="width:140px;"><select id="invite-role">${roles.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select><button class="btn primary" onclick="inviteMember()">Invite</button></div>`:'<div class="text-muted" style="margin-bottom:8px;">You lack the Invite permission.</div>';
+        for(const name in members){
+            const role=roles.find(r=>r.id===members[name]), mine=name===state.playerMemberName;
+            html+=`<div class="list-item"><div><strong>${esc(name)}</strong> — <span class="text-gold">${role?esc(role.name):'?'}</span></div><div class="flex-row">
+                ${canManage&&!mine?`<select data-m="${esc(name)}" onchange="changeMemberRole(this.dataset.m,this.value)">${roles.map(r=>`<option value="${r.id}" ${r.id===members[name]?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`:''}
+                ${canKick&&!mine?`<button class="btn danger small" data-m="${esc(name)}" onclick="kickMember(this.dataset.m)">Kick</button>`:''}</div></div>`;
+        }
+        content=html;
+    }
+    else {
+        const roles=me.roles||[];
+        let html='<h3>Roles & Permissions</h3>';
+        html+=canManage?'<button class="btn" style="margin-bottom:10px;" onclick="createRole()">+ New Role</button>':'<div class="text-muted" style="margin-bottom:8px;">You lack the Manage permission.</div>';
+        roles.forEach(r=>{ const f=r.id==='r1';
+            html+=`<div class="list-item"><div><strong>${esc(r.name)}</strong><br><span class="text-muted">Invite:${r.perms.invite?'Y':'N'} Diplo:${r.perms.diplo?'Y':'N'} Kick:${r.perms.kick?'Y':'N'} Manage:${r.perms.manage?'Y':'N'}</span></div>
+            ${canManage&&!f?`<button class="btn" onclick="editRole('${r.id}')">Edit</button>`:f?'<span class="text-gold">Founder</span>':''}</div>`; });
+        content=html;
+    }
+    c.innerHTML=`<div class="sub-tabs">${['profile','diplomacy','members','roles'].map(t=>`<button class="sub-tab ${tab===t?'active':''}" onclick="setAllianceTab('${t}')">${t[0].toUpperCase()+t.slice(1)}${t==='diplomacy'&&state.proposals.incoming.length?' ('+state.proposals.incoming.length+')':''}</button>`).join('')}</div><div>${content}</div>`;
+}
+function formatDoc(cmd){ document.execCommand(cmd,false,null); document.getElementById('alliance-desc-editor').focus(); }
+function toggleSource(){
+    const ed=document.getElementById('alliance-desc-editor'), src=document.getElementById('alliance-desc-source');
+    if(src.style.display==='none'){ src.value=ed.innerHTML; ed.style.display='none'; src.style.display='block'; }
+    else { ed.innerHTML=src.value; src.style.display='none'; ed.style.display='block'; }
+}
+function saveAllianceProfile(){
+    if(!hasPerm('manage')) return alert('No permission.');
+    const me=state.alliances[state.playerAllianceId];
+    const name=document.getElementById('edit-alli-name').value.trim();
+    const ticker=document.getElementById('edit-alli-ticker').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+    const color=document.getElementById('edit-alli-color').value;
+    const ed=document.getElementById('alliance-desc-editor'), src=document.getElementById('alliance-desc-source');
+    if(!name||!ticker) return alert('Name and ticker required.');
+    me.name=name.slice(0,30); me.ticker=ticker.slice(0,4); me.color=color; me.desc=src.style.display==='block'?src.value:ed.innerHTML;
+    document.activeElement&&document.activeElement.blur();
+    addLog('Alliance profile updated.','gold'); renderAll();
+}
+function cancelProposal(id){ state.proposals.outgoing=state.proposals.outgoing.filter(p=>p.id!==id); addLog('Proposal cancelled.','gold'); renderAll(); }
+function inviteMember(){
+    if(!hasPerm('invite')) return alert('No permission.');
+    const name=document.getElementById('invite-name').value.trim(), roleId=document.getElementById('invite-role').value;
+    if(!name) return;
+    const me=state.alliances[state.playerAllianceId];
+    if(me.memberRoles[name]) return alert('Already a member.');
+    me.memberRoles[name]=roleId; addLog(`Invited ${name} to alliance.`,'green'); renderAll();
+}
+function changeMemberRole(name,roleId){ if(!hasPerm('manage')) return; state.alliances[state.playerAllianceId].memberRoles[name]=roleId; renderAll(); }
+function kickMember(name){ if(!hasPerm('kick')) return alert('No permission.'); delete state.alliances[state.playerAllianceId].memberRoles[name]; addLog(`Kicked ${name}.`,'red'); renderAll(); }
+function createRole(){
+    if(!hasPerm('manage')) return;
+    const r={id:'r'+(nextRoleId++),name:'New Role',perms:{invite:false,diplo:false,kick:false,manage:false}};
+    state.alliances[state.playerAllianceId].roles.push(r); editRole(r.id);
+}
+function editRole(id){
+    editingRoleId=id;
+    const r=state.alliances[state.playerAllianceId].roles.find(x=>x.id===id);
+    document.getElementById('role-modal-name').value=r.name;
+    ['invite','diplo','kick','manage'].forEach(p=>document.getElementById('perm-'+p).checked=r.perms[p]);
+    document.getElementById('role-modal').classList.add('active');
+}
+function saveRole(){
+    if(!hasPerm('manage')) return alert('No permission.');
+    const r=state.alliances[state.playerAllianceId].roles.find(x=>x.id===editingRoleId); if(!r) return;
+    r.name=document.getElementById('role-modal-name').value.trim()||'Role';
+    ['invite','diplo','kick','manage'].forEach(p=>r.perms[p]=document.getElementById('perm-'+p).checked);
+    closeModal('role-modal'); renderAll();
+}
+
+// ============================================================================
+// MAP  (images tried in order: world_map.png -> world_map.jpg -> built-in fallback)
+// ============================================================================
+const MAP_SRCS=['world_map.png','world_map.jpg'];
+const FALLBACK_SRC='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(
+ `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e3a5f"/><stop offset="1" stop-color="#0f2a3f"/></linearGradient>
+  <linearGradient id="l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d4a2d"/><stop offset="1" stop-color="#1a3320"/></linearGradient></defs>
+  <rect width="100" height="100" fill="url(#s)"/>
+  <path d="M8,12 L46,10 L48,40 L44,58 L12,56 L6,30Z" fill="url(#l)" stroke="#4a7a4a" stroke-width=".3"/>
+  <path d="M62,4 L98,4 L98,50 L66,50 L60,30Z" fill="url(#l)" stroke="#4a7a4a" stroke-width=".3"/>
+  <path d="M34,56 L78,54 L82,80 L70,96 L36,94 L32,74Z" fill="url(#l)" stroke="#4a7a4a" stroke-width=".3"/>
+ </svg>`);
+
+function setMapSrc(img){
+    let i=0;
+    const next=()=>{ if(i<MAP_SRCS.length) img.src=MAP_SRCS[i++]; else { img.onerror=null; img.src=FALLBACK_SRC; } };
+    img.onerror=next; next();
+}
+function setMapTab(tab){
+    state.mapTab=tab;
+    document.getElementById('map-tab-area').className='btn '+(tab==='area'?'primary':'');
+    document.getElementById('map-tab-strategic').className='btn '+(tab==='strategic'?'primary':'');
+    renderMap();
+}
+function toggleDots(){
+    state.showDots=!state.showDots;
+    const b=document.getElementById('map-dots-btn');
+    b.textContent=state.showDots?'Hide Cities':'Show Cities'; b.className='btn'+(state.showDots?' primary':'');
+    renderMap();
+}
+function cityColor(c){ return c.isPlayer?state.alliances[c.allianceId].color:RELATIONS[relationBetween(state.playerAllianceId,c.allianceId)].color; }
+
+// Area map = blank canvas: black land, dark-blue sea, border lines, city dots (optional). No picture.
+state.mapNat={w:REF_W*2,h:REF_H*2};
+function buildAreaSvg(){
+    const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
+    svg.setAttribute('class','map-svg-overlay'); svg.setAttribute('viewBox',`0 0 ${REF_W} ${REF_H}`); svg.setAttribute('preserveAspectRatio','none');
+    const poly=(pts,attrs)=>{ const e=document.createElementNS(NS,'polygon'); e.setAttribute('points',ptsStr(pts));
+        e.setAttribute('stroke-linejoin','round'); e.setAttribute('vector-effect','non-scaling-stroke');
+        for(const k in attrs) e.setAttribute(k,attrs[k]); return e; };
+    LAND_PTS.forEach(pts=>svg.appendChild(poly(pts,{fill:'#000',stroke:'#3b6ea5','stroke-width':1.6})));          // land + coastline
+    MAP_REGIONS.forEach(rg=>{
+        const e=poly(rg.pts,{fill:'rgba(0,0,0,0)',stroke:'#cdb877','stroke-width':1.3,'stroke-opacity':.85});
+        const t=document.createElementNS(NS,'title'); t.textContent=rg.name||'Unclaimed land';
+        e.appendChild(t); e.style.pointerEvents='all'; svg.appendChild(e);
+    });
+    return svg;
+}
+function mapLimits(){
+    const map=document.getElementById('map-container'), {w,h}=state.mapNat;
+    const minZ=Math.max(map.clientWidth/w,map.clientHeight/h);
+    return {minZ,maxZ:minZ*100};
+}
+function clampPan(){
+    const map=document.getElementById('map-container'), v=state.mapView, {w,h}=state.mapNat, cw=map.clientWidth, ch=map.clientHeight;
+    if(!cw) return;
+    const {minZ,maxZ}=mapLimits(); v.zoom=Math.max(minZ,Math.min(maxZ,v.zoom));
+    v.panX=Math.min(0,Math.max(cw-w*v.zoom,v.panX));
+    v.panY=Math.min(0,Math.max(ch-h*v.zoom,v.panY));
+}
+function centerOnCity(c){
+    c=(c&&c.id)?c:activeCity();
+    if(state.mapTab!=='area') setMapTab('area');
+    const map=document.getElementById('map-container'); if(!map.clientWidth) return;
+    const v=state.mapView, {w,h}=state.mapNat;
+    v.panX=map.clientWidth/2-(c.x/100*w)*v.zoom; v.panY=map.clientHeight/2-(c.y/100*h)*v.zoom;
+    clampPan(); applyMapTransform();
+}
+function initAreaView(){
+    const map=document.getElementById('map-container');
+    if(!map.clientWidth||state.mapView.initialized) return;
+    state.mapView.zoom=mapLimits().minZ*2.2;      // local view: you only see a slice of the world
+    state.mapView.initialized=true; centerOnCity();
+}
+
+function renderMap(){
+    if(!document.getElementById('view-map').classList.contains('active')) return;
+    const map=document.getElementById('map-container'), hint=document.getElementById('map-hint');
+    map.innerHTML='';
+    const all=[...state.cities,...state.otherCities];
+
+    if(state.mapTab==='strategic'){
+        // plain map image only — no borders
+        map.className='map-container strategic-mode';
+        hint.textContent='Strategical map. Click anywhere to found a city at that location.';
+        const wrap=document.createElement('div'); wrap.className='strat-wrap'; wrap.style.cursor='crosshair';
+        const img=document.createElement('img'); setMapSrc(img); wrap.appendChild(img);
+        all.forEach(c=>{ const d=document.createElement('div'); d.className='strat-dot'; d.style.left=c.x+'%'; d.style.top=c.y+'%'; d.style.background=cityColor(c); d.title=c.name; wrap.appendChild(d); });
+        wrap.onclick=e=>{
+            const r=wrap.getBoundingClientRect();
+            handleStrategicClick(((e.clientX-r.left)/r.width)*100,((e.clientY-r.top)/r.height)*100);
+        };
+        map.appendChild(wrap);
+        return;
+    }
+
+    map.className='map-container'; map.style.background='#0a1d3a';
+    hint.textContent='Drag to explore. Scroll to zoom (down to a single town). Use "Show Cities" to display city dots; click a dot for actions.';
+    const inner=document.createElement('div'); inner.className='map-inner'; inner.id='map-inner';
+    inner.style.width=state.mapNat.w+'px'; inner.style.height=state.mapNat.h+'px';
+    inner.appendChild(buildAreaSvg());
+
+    (state.showDots?all:[]).forEach(c=>{
+        const node=document.createElement('div'); node.className='map-node';
+        const col=cityColor(c); node.style.background=col; node.style.borderColor=c.isPlayer?'#fde047':'#000';
+        node.style.left=c.x+'%'; node.style.top=c.y+'%';
+        const rel=relationBetween(state.playerAllianceId,c.allianceId);
+        node.title=`${c.name} [${state.alliances[c.allianceId].ticker}] — ${c.isPlayer?'Yours':RELATIONS[rel].name}`;
+        const lbl=document.createElement('div'); lbl.className='map-label'; lbl.textContent=c.name; node.appendChild(lbl);
+        node.onclick=e=>{ e.stopPropagation(); if(panState.moved) return; openTownMenu(c.id); };
+        inner.appendChild(node);
+    });
+    map.appendChild(inner);
+    initAreaView(); clampPan(); applyMapTransform();
+}
+function applyMapTransform(){
+    const inner=document.getElementById('map-inner'); if(!inner) return;
+    const v=state.mapView;
+    inner.style.transform=`translate(${v.panX}px,${v.panY}px) scale(${v.zoom})`;
+    inner.style.setProperty('--inv',1/v.zoom);
+}
+
+const panState={dragging:false,moved:false,startX:0,startY:0,panXStart:0,panYStart:0};
+const mapContainer=document.getElementById('map-container');
+mapContainer.addEventListener('mousedown',e=>{
+    if(state.mapTab!=='area'||e.button!==0) return;
+    panState.dragging=true; panState.moved=false; panState.startX=e.clientX; panState.startY=e.clientY;
+    panState.panXStart=state.mapView.panX; panState.panYStart=state.mapView.panY;
+    mapContainer.style.cursor='grabbing';
+});
+window.addEventListener('mousemove',e=>{
+    if(!panState.dragging) return;
+    const dx=e.clientX-panState.startX, dy=e.clientY-panState.startY;
+    if(Math.abs(dx)+Math.abs(dy)>4) panState.moved=true;
+    state.mapView.panX=panState.panXStart+dx; state.mapView.panY=panState.panYStart+dy;
+    clampPan(); applyMapTransform();
+});
+window.addEventListener('mouseup',()=>{
+    if(!panState.dragging) return;
+    panState.dragging=false; if(state.mapTab==='area') mapContainer.style.cursor='grab';
+    setTimeout(()=>{ panState.moved=false; },0);
+});
+mapContainer.addEventListener('wheel',e=>{
+    if(state.mapTab!=='area') return;
+    e.preventDefault();
+    const rect=mapContainer.getBoundingClientRect(), mx=e.clientX-rect.left, my=e.clientY-rect.top, v=state.mapView;
+    const L=mapLimits(), nz=Math.max(L.minZ,Math.min(L.maxZ,v.zoom*(e.deltaY<0?1.25:.8)));
+    const wx=(mx-v.panX)/v.zoom, wy=(my-v.panY)/v.zoom;
+    v.zoom=nz; v.panX=mx-wx*nz; v.panY=my-wy*nz; clampPan(); applyMapTransform();
+},{passive:false});
+window.addEventListener('resize',()=>{ if(state.mapTab==='area'&&document.getElementById('view-map').classList.contains('active')){ clampPan(); applyMapTransform(); } });
+
+function handleStrategicClick(xPct,yPct){
+    if(xPct<0||xPct>100||yPct<0||yPct>100) return;
+    const cost=1000*state.cities.length;
+    if(activeCity().resources.gold<cost) return alert(`Not enough gold to found a city (${cost}g required in the active town).`);
+    if([...state.cities,...state.otherCities].some(c=>Math.hypot(c.x-xPct,c.y-yPct)<0.5)) return alert('Too close to another city.');
+    const name=prompt(`Found a city at (${xPct.toFixed(1)}, ${yPct.toFixed(1)})? Enter name:`,`Colony ${state.cities.length+1}`);
+    if(!name||!name.trim()) return;
+    foundCity(name.trim().slice(0,30),xPct,yPct);
+    setMapTab('area');
+}
+function foundCity(name,x,y){
+    const cost=1000*state.cities.length;
+    activeCity().resources.gold-=cost;
+    const nc=makeTown('c'+(Date.now()%1e6)+state.cities.length,name,x,y,true,state.playerAllianceId);
+    nc.resources={gold:500,oil:0,iron:200,coal:200,bauxite:0,silica:100,wood:500};
+    nc.maxDef=nc.defense=500;
+    state.cities.push(nc); state.alliances[state.playerAllianceId].members.push(nc.id);
+    addLog(`Founded "${name}" at (${x.toFixed(1)}, ${y.toFixed(1)}).`,'green');
+    renderAll();
+}
+
+function renderLogs(){ const b=document.getElementById('log-box'); b.innerHTML=state.logs.map(l=>`<div class="log-entry ${l.type}">[T${l.turn}] ${esc(l.msg)}</div>`).join(''); b.scrollTop=b.scrollHeight; }
+function renderAll(){ renderTopBar(); renderCities(); renderProduction(); renderMilitary(); renderTrades(); renderResearch(); renderAlliance(); renderMap(); renderLogs(); }
+
+// ============================================================================
+// MAP POPUP MENU
+// ============================================================================
+function menuItem(icon,title,desc,js){ return `<div class="town-menu-item" ${js?`onclick="${js}"`:''}><strong>${icon} ${title}</strong><div class="text-muted">${desc}</div></div>`; }
+function openTownMenu(id){
+    const own=cityById(id), foe=state.otherCities.find(c=>c.id===id), t=own||foe; if(!t) return;
+    const me=activeCity(), dist=Math.round(Math.hypot(t.x-me.x,t.y-me.y));
+    document.getElementById('town-menu-title').textContent=t.name;
+    let h='';
+    if(own){
+        const pop=townPopulation(own), troops=Object.values(own.troops).reduce((s,u)=>s+u.count,0);
+        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Pos (${own.x.toFixed(1)},${own.y.toFixed(1)}) · ${own.isCoastal?'Coastal':'Inland'} · Pop ${pop.total}</span><span>Gold ${Math.floor(own.resources.gold)} · Units ${troops} · Plots ${own.plots.filter(p=>p).length}/25</span></div>`;
+        h+=menuItem('🏛️','Manage this town','Switch to it and open City Management',`menuAct('switch','${id}')`);
+        h+=menuItem('⚔️','Launch attack from here','Switch to it and open the attack panel',`menuAct('attackFrom','${id}')`);
+        h+=menuItem('🏗️','Production','Open production for this town',`menuAct('prod','${id}')`);
+        h+=menuItem('🔬','Research','Open research for this town',`menuAct('research','${id}')`);
+        h+=menuItem('✏️','Rename','Change the name of this town',`menuAct('rename','${id}')`);
+    } else {
+        const rel=relationBetween(state.playerAllianceId,t.allianceId), ri=RELATIONS[rel], tr=me.troops;
+        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Owner: ${esc(state.alliances[t.allianceId].name)} [${esc(state.alliances[t.allianceId].ticker)}]</span>
+            <span>Relation: <strong style="color:${ri.color};">${ri.name}</strong> — ${ri.desc}</span>
+            <span>Defense: ${Math.floor(t.defense)}/${t.maxDef} · Distance: ${dist} · ${isCoastal(t.x,t.y)?'Coastal':'Inland'}</span>
+            <label style="margin-top:4px;">Acting from: <select onchange="state.activeCityIndex=+this.value;state.lastReport=null;renderAll();openTownMenu('${id}')">${state.cities.map((c,i)=>`<option value="${i}" ${i===state.activeCityIndex?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div>`;
+        h+=!ri.attackable?menuItem('🛡️','Protected by '+ri.name,'Cannot attack. Change relation in Alliance tab first.',''):menuItem('⚔️','Launch attack','Open attack panel with this target',`menuAct('attack','${id}')`);
+        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><strong>Diplomatic units in ${esc(me.name)}</strong>
+            <span>Scouts ${tr.scout.count} · Thieves ${tr.thief.count} · Breakers ${tr.breaker.count}</span>
+            <label>Send: <input type="number" id="dm-amt" value="1" min="1" style="width:55px;"> units</label></div>`;
+        h+=menuItem('🔍','Scout mission','Success reveals every unit in that city',`dipMission('scout','${id}')`);
+        h+=menuItem('🗝️','Thief mission','Success steals resources and brings them home',`dipMission('thief','${id}')`);
+        h+=menuItem('💥','Breaker mission','Not implemented yet',`dipMission('breaker','${id}')`);
+        if(state.lastReport&&state.lastReport.id===id) h=state.lastReport.html+h;
+    }
+    document.getElementById('town-menu-body').innerHTML=h;
+    document.getElementById('town-menu-modal').classList.add('active');
+}
+function menuAct(a,id){
+    closeModal('town-menu-modal'); state.lastReport=null;
+    const idx=state.cities.findIndex(c=>c.id===id); if(idx>=0) state.activeCityIndex=idx;
+    if(a==='rename') return renameCity(idx);
+    if(a==='attack'){ const t=state.otherCities.find(c=>c.id===id); if(!isAttackable(t.allianceId)) return alert('Protected relation — change in Alliance tab first.'); state.atk.target=id; }
+    if(a==='switch') showView('view-cities');
+    else if(a==='prod') showView('view-production');
+    else if(a==='research') showView('view-research');
+    else { showView('view-military'); state.milTab='attack'; }
+    renderAll();
+}
+
+// ---- Diplomatic missions (scout / thief / breaker) ----
+function dipMission(type,id){
+    const me=activeCity(), t=state.otherCities.find(c=>c.id===id); if(!t) return;
+    const unit=UNITS[type];
+    if(type==='breaker') return alert('Breaker missions are not implemented yet.');
+    const n=Math.floor(+document.getElementById('dm-amt').value||0);
+    if(n<1) return alert('Enter how many units to send.');
+    if(n>me.troops[type].count) return alert(`You only have ${me.troops[type].count} ${unit.name} in ${me.name}.`);
+    const rel=relationBetween(state.playerAllianceId,t.allianceId);
+    if(type==='thief'){
+        if(!RELATIONS[rel].attackable) return alert('Protected relation — you cannot steal from this city.');
+        if(rel!=='war'){
+            if(!confirm(`Stealing from [${state.alliances[t.allianceId].ticker}] will declare WAR on them. Continue?`)) return;
+            declareWarBetween(state.playerAllianceId,t.allianceId);
+        }
+    }
+    const guards=t.troops.special.count;
+    const chance=Math.max(.1,Math.min(.95,(type==='scout'?.6:.45)+.08*(n-1)-.01*guards));
+    const ok=Math.random()<chance, pct=Math.round(chance*100);
+    let html='';
+    if(!ok){
+        me.troops[type].count-=n;
+        addLog(`${me.name}: ${n} ${unit.name} were caught in ${t.name} and lost.`,'red');
+        html=`<div class="warning-box"><strong>${unit.name} mission FAILED</strong> (${pct}% chance). All ${n} sent units were caught.</div>`;
+    } else if(type==='scout'){
+        const rows=Object.entries(t.troops).filter(([k,v])=>v.count>0).map(([k,v])=>`${UNITS[k].name}: <strong>${v.count}</strong>`);
+        addLog(`${me.name}: scouts reported on ${t.name}.`,'green');
+        html=`<div class="report-box"><strong>Scout report — ${esc(t.name)}</strong> (${pct}% chance, scouts returned)<br>Defense: ${Math.floor(t.defense)}/${t.maxDef}<br>${rows.length?rows.join('<br>'):'No units stationed.'}</div>`;
+    } else {
+        const frac=Math.min(.5,.04*n), loot=[];
+        for(const r in t.resources){
+            const amt=Math.floor(t.resources[r]*frac);
+            if(amt>0){ t.resources[r]-=amt; me.resources[r]+=amt; loot.push(`${amt} ${r}`); }
+        }
+        addLog(`${me.name}: thieves stole ${loot.join(', ')||'nothing'} from ${t.name}.`,'green');
+        html=`<div class="report-box"><strong>Theft SUCCEEDED in ${esc(t.name)}</strong> (${pct}% chance, thieves returned home)<br>Stole ${Math.round(frac*100)}% of each resource and delivered it to ${esc(me.name)}:<br>${loot.join(', ')||'nothing'}</div>`;
+    }
+    state.lastReport={id,html};
+    renderAll(); openTownMenu(id);
+}
+
+// ============================================================================
+// ACTIONS
+// ============================================================================
+function renameCity(idx){ const n=prompt('New city name:',state.cities[idx].name); if(n&&n.trim()){ state.cities[idx].name=n.trim().slice(0,30); addLog(`Renamed to ${state.cities[idx].name}.`,'gold'); renderAll(); } }
+function openFoundCityModal(){
+    const cost=1000*state.cities.length;
+    if(activeCity().resources.gold<cost) return alert('Not enough gold in active town.');
+    document.getElementById('new-city-name').value=`Colony ${state.cities.length+1}`;
+    document.getElementById('new-city-x').value=Math.floor(Math.random()*80)+10;
+    document.getElementById('new-city-y').value=Math.floor(Math.random()*80)+10;
+    document.getElementById('found-city-cost-label').textContent=`Cost: ${cost}g`;
+    document.getElementById('found-city-modal').classList.add('active');
+}
+function confirmFoundCity(){
+    const name=document.getElementById('new-city-name').value.trim().slice(0,30)||`Colony ${state.cities.length+1}`;
+    let x=parseFloat(document.getElementById('new-city-x').value), y=parseFloat(document.getElementById('new-city-y').value);
+    if(isNaN(x)) x=50; if(isNaN(y)) y=50; x=Math.max(0,Math.min(100,x)); y=Math.max(0,Math.min(100,y));
+    if([...state.cities,...state.otherCities].some(c=>Math.hypot(c.x-x,c.y-y)<0.5)) return alert('Too close to another city.');
+    if(activeCity().resources.gold<1000*state.cities.length) return alert('Not enough gold.');
+    closeModal('found-city-modal'); foundCity(name,x,y);
+}
+function adjustTax(d){ const c=activeCity(); c.taxRate=Math.max(0,Math.min(100,c.taxRate+d)); renderAll(); }
+
+// ---- Test console ----
+function runCheat(){
+    const el=document.getElementById('cheat-input'), v=el.value.trim().toLowerCase(); el.value='';
+    if(v!=='come try me') return;
+    state.noUpkeep=true;
+    state.cities.forEach(c=>{
+        Object.keys(RESEARCH_DATA).forEach(k=>c.research[k]={completed:true,completedTurn:state.turn});
+        c.researchQueue=[];
+        Object.keys(c.troops).forEach(k=>c.troops[k].count+=500);
+        Object.keys(c.inventory).forEach(k=>c.inventory[k]+=5000);
+    });
+    addLog('Test mode: all research done, +500 of every unit, +5000 of every material, upkeep disabled.','gold');
+    renderAll();
+}
+
+// ---- Construction ----
+function openBuildModal(index){
+    const city=activeCity(), box=document.getElementById('build-modal-options');
+    box.innerHTML=Object.entries(BUILDINGS_DATA).map(([key,b])=>{
+        const count=city.plots.filter(p=>p&&p.type===key).length;
+        const techOk=!b.req||researched(city,b.req), limitOk=count<b.limit;
+        const cost=getBuildingCost(key,1), can=canPay(city,cost);
+        const why=!techOk?`Requires research: ${RESEARCH_DATA[b.req].name}`:!limitOk?'Limit reached':!can?'Not enough resources':'';
+        return `<div class="list-item"><div class="list-item-info"><strong>${b.name}</strong><span class="text-muted">${b.desc}</span>
+            <span class="text-muted">Cost: ${formatCost(cost)} | ${getBuildingTime(key,1)}t | Built: ${count}/${b.limit}</span>
+            ${why?`<span class="text-red" style="font-size:10px;">${why}</span>`:''}</div>
+            <button class="btn primary" onclick="buildStructure(${index},'${key}')" ${why?'disabled':''}>Build</button></div>`;
+    }).join('');
+    document.getElementById('build-modal').classList.add('active');
+}
+function buildStructure(index,type){
+    const city=activeCity(), b=BUILDINGS_DATA[type];
+    if(city.plots[index]) return;
+    if(b.req&&!researched(city,b.req)) return;
+    if(city.plots.filter(p=>p&&p.type===type).length>=b.limit) return;
+    const cost=getBuildingCost(type,1); if(!canPay(city,cost)) return alert('Not enough resources.');
+    pay(city,cost);
+    city.plots[index]={type,level:0};
+    city.constructionQueue.push({plotIndex:index,type,level:1,finishTurn:state.turn+getBuildingTime(type,1)});
+    addLog(`${city.name}: started building ${b.name}.`,'gold');
+    closeModal('build-modal'); renderAll();
+}
+function upgradeBuilding(cityId,index){
+    const city=cityById(cityId), plot=city&&city.plots[index]; if(!plot) return;
+    const b=BUILDINGS_DATA[plot.type], target=plot.level+1;
+    if(plot.level>=b.maxLevel||city.constructionQueue.some(q=>q.plotIndex===index)) return;
+    const cost=getBuildingCost(plot.type,target); if(!canPay(city,cost)) return alert('Not enough resources.');
+    pay(city,cost);
+    city.constructionQueue.push({plotIndex:index,type:plot.type,level:target,finishTurn:state.turn+getBuildingTime(plot.type,target)});
+    addLog(`${city.name}: upgrading ${b.name} to Lv.${target}.`,'gold'); renderAll();
+}
+function demolishBuilding(cityId,index){
+    const city=cityById(cityId), plot=city&&city.plots[index]; if(!plot) return;
+    if(!confirm(`Demolish ${BUILDINGS_DATA[plot.type].name}? No refund.`)) return;
+    if(plot.level>1) plot.level--; else city.plots[index]=null;
+    addLog(`${city.name}: demolished ${BUILDINGS_DATA[plot.type].name}.`,'red'); renderAll();
+}
+
+// ---- Production ----
+function startProduction(_,key,inputId){
+    const city=activeCity(), r=ALL_RECIPES[key]; if(!r) return;
+    const amt=Math.max(1,parseInt(document.getElementById(inputId).value)||1);
+    if(!hasBuilt(city,r.req)) return alert('Missing building.');
+    if(!canPay(city,r.cost,amt)) return alert('Not enough resources for that amount.');
+    pay(city,r.cost,amt);
+    city.productionQueue.push({item:key,amt:r.out*amt,finishTurn:state.turn+r.time});
+    addLog(`${city.name}: producing ${r.out*amt} ${r.name}.`,'gold'); renderAll();
+}
+function trainTroops(key,amtOverride){
+    const city=activeCity(), u=UNITS[key];
+    const input=document.getElementById('train-amt-'+key);
+    const amt=amtOverride||Math.max(1,parseInt(input&&input.value)||1);
+    const bt=UNIT_BUILDING_MAP[key], cap=getUnitProductionCap(city,key);
+    if(!researched(city,u.tech)) return alert('Research required.');
+    if(!hasBuilt(city,bt)) return alert(`Need a ${BUILDINGS_DATA[bt].name}.`);
+    if(city.troops[key].prod+amt>cap) return alert(`Exceeds production cap (${city.troops[key].prod}/${cap}).`);
+    if(!canPay(city,u.req,amt)) return alert('Not enough materials.');
+    pay(city,u.req,amt);
+    city.troops[key].prod+=amt;
+    city.trainingQueue.push({unit:key,amt,finishTurn:state.turn+u.time});
+    addLog(`${city.name}: training ${amt} ${u.name}.`,'gold'); renderAll();
+}
+function buildTradeVehicle(v){ trainTroops(v,1); }
+function acceptTrade(idx){
+    const city=activeCity(), o=TRADE_OFFERS[idx];
+    if((city.inventory[o.costRes]||0)<o.costAmt||city.troops[o.vec].count<1) return;
+    const mult=1+(researched(city,'trade_profit_1')?.1:0)+(researched(city,'trade_profit_2')?.2:0), gold=Math.floor(o.amt*mult);
+    city.inventory[o.costRes]-=o.costAmt; city.troops[o.vec].count--; city.resources.gold+=gold;
+    addLog(`${city.name}: traded ${o.costAmt} ${o.costRes} for ${gold} gold.`,'green'); renderAll();
+}
+
+// ---- Commanders ----
+function appointCommander(fk,i){ const n=prompt('Commander name:'); if(n&&n.trim()){ activeCity().commanders[fk][i]={name:n.trim().slice(0,24)}; addLog(`Appointed ${n.trim()} to ${FORCES[fk].name}.`,'green'); renderAll(); } }
+function renameCommander(fk,i,v){ v=v.trim(); if(!v) return renderAll(); activeCity().commanders[fk][i].name=v.slice(0,24); renderAll(); }
+function retireCommander(fk,i){ activeCity().commanders[fk][i]={name:'Unnamed'}; renderAll(); }
+
+// ---- Research ----
+function startResearch(key){
+    const city=activeCity(), r=RESEARCH_DATA[key];
+    if(researched(city,key)||city.researchQueue.some(q=>q.key===key)||city.researchQueue.length>=2) return;
+    if(!hasBuilding(city,r.reqBuilding)) return alert('Building requirement not met.');
+    if(city.resources.gold<r.cost) return alert('Not enough gold.');
+    city.resources.gold-=r.cost;
+    city.researchQueue.push({key,finishTurn:state.turn+r.time});
+    addLog(`${city.name}: researching ${r.name}.`,'gold'); renderAll();
+}
+
+// ---- Combat ----
+function launchSingle(fk,u){
+    const city=activeCity(), unit=UNITS[u], target=state.otherCities.find(c=>c.id===state.atk.target);
+    if(!target) return;
+    const amt=Math.floor(+document.getElementById('atk-amt-'+u).value||0);
+    if(amt<=0) return alert('Enter an amount to send.');
+    const ar=unit.ammo.resource, need=unit.ammo.per*amt;
+    if(amt>city.troops[u].count) return alert('Not enough units.');
+    if((city.inventory[ar]||0)<need) return alert(`Need ${need} ${ar}.`);
+    if(fk==='naval'&&!hasBuilt(city,'shipyard')) return alert('Need a Shipyard.');
+    if(u==='ship'&&coastDist(target.x,target.y)>12) return alert('Target is too far inland for warships.');
+    let jets=0, power=amt*unit.str;
+    if(u==='carrier'){
+        jets=Math.min(Math.max(0,Math.floor(+document.getElementById('atk-jet-load').value||0)),5*amt,city.troops.jet.count);
+        const jf=jets*UNITS.jet.ammo.per;
+        if((city.inventory.jet_fuel||0)<jf) return alert(`Need ${jf} jet_fuel for loaded jets.`);
+        city.inventory.jet_fuel-=jf; power+=jets*UNITS.jet.str;
+    }
+    const rel=relationBetween(state.playerAllianceId,target.allianceId);
+    if(rel!=='war'){
+        if(!confirm(`This will declare WAR on [${state.alliances[target.allianceId].ticker}]. Continue?`)) return;
+        declareWarBetween(state.playerAllianceId,target.allianceId);
+    }
+    city.inventory[ar]-=need;
+    power=Math.floor(power*(1+forceBonus(city,fk)/100));
+    if(u==='missile'||u==='nuke') city.troops[u].count-=amt;
+    else { const lost=Math.floor(amt*.1); city.troops[u].count-=lost; if(u==='carrier'&&jets) city.troops.jet.count-=Math.floor(jets*.1); }
+    target.defense-=power;
+    addLog(`${city.name} strikes ${target.name} with ${amt} ${unit.name} for ${power} damage.`,'gold');
+    if(target.defense<=0) captureCity(target);
+    else addLog(`${target.name} defense now ${Math.floor(target.defense)}/${target.maxDef}.`,'');
+    renderAll();
+}
+function captureCity(t){
+    state.otherCities=state.otherCities.filter(c=>c.id!==t.id);
+    const old=state.alliances[t.allianceId]; old.members=old.members.filter(m=>m!==t.id);
+    t.isPlayer=true; t.allianceId=state.playerAllianceId; t.maxDef=500; t.defense=250;
+    state.cities.push(t); state.alliances[state.playerAllianceId].members.push(t.id);
+    addLog(`${t.name} has been CAPTURED!`,'green');
+}
+
+// ---- Turn processing ----
+function endTurn(){
+    state.turn++;
+    state.cities.forEach(c=>{
+        const p=townProduction(c), up=townUpkeep(c);
+        ['oil','iron','coal','bauxite','silica','wood'].forEach(r=>c.resources[r]+=p[r]);
+        c.resources.gold+=p.gold-up.final;
+        if(c.resources.gold<0){
+            c.resources.gold=0;
+            let lost=false; for(const k in c.troops){ const n=Math.ceil(c.troops[k].count*.2); if(n>0){ c.troops[k].count-=n; lost=true; } }
+            if(lost) addLog(`${c.name}: out of gold — troops disbanded!`,'red');
+        }
+        c.constructionQueue=c.constructionQueue.filter(q=>{
+            if(q.finishTurn>state.turn) return true;
+            if(c.plots[q.plotIndex]) c.plots[q.plotIndex].level=q.level;
+            addLog(`${c.name}: ${BUILDINGS_DATA[q.type].name} Lv.${q.level} completed.`,'green'); return false;
+        });
+        c.researchQueue=c.researchQueue.filter(q=>{
+            if(q.finishTurn>state.turn) return true;
+            c.research[q.key]={completed:true,completedTurn:state.turn};
+            addLog(`${c.name}: research complete — ${RESEARCH_DATA[q.key].name}.`,'green'); return false;
+        });
+        c.productionQueue=c.productionQueue.filter(q=>{
+            if(q.finishTurn>state.turn) return true;
+            c.inventory[q.item]=(c.inventory[q.item]||0)+q.amt; return false;
+        });
+        c.trainingQueue=c.trainingQueue.filter(q=>{
+            if(q.finishTurn>state.turn) return true;
+            c.troops[q.unit].count+=q.amt; addLog(`${c.name}: ${q.amt} ${UNITS[q.unit].name} ready.`,'green'); return false;
+        });
+        for(const k in c.troops) c.troops[k].prod=0;
+    });
+    state.otherCities.forEach(c=>{ c.defense=Math.min(c.maxDef,c.defense+c.maxDef*.1); });
+    renderAll();
+}
+
+// ============================================================================
+// INIT
+// ============================================================================
+document.querySelectorAll('.nav-btn').forEach(b=>b.onclick=()=>showView(b.dataset.target));
+document.getElementById('next-turn-btn').onclick=endTurn;
+addLog('Welcome to Empire Forge. Build, research, and expand.','gold');
+renderAll();
+</script>
+</body>
+</html>
