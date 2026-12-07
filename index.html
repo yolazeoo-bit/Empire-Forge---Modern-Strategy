@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Empire Forge - Modern Strategy</title>
+<!-- Supabase SDK -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#1e1e1e;color:#ddd;font-family:Arial,Helvetica,sans-serif;font-size:13px;min-height:100vh;display:flex;justify-content:center;padding:12px}
@@ -98,7 +100,18 @@ input[type=number]{width:60px}
 </style>
 </head>
 <body>
-<div class="app-container">
+<!-- LOGIN SCREEN -->
+<div id="auth-screen" style="max-width:320px;margin:100px auto;padding:20px;background:#2a2a2a;border:1px solid #444;color:#ddd;font-family:Arial,sans-serif;">
+    <h2 style="margin-bottom:16px;text-align:center;color:#eab308;">Empire Forge</h2>
+    <input type="email" id="auth-email" placeholder="Email" style="width:100%;margin-bottom:8px;padding:6px;background:#111;border:1px solid #555;color:#fff;">
+    <input type="password" id="auth-password" placeholder="Password" style="width:100%;margin-bottom:12px;padding:6px;background:#111;border:1px solid #555;color:#fff;">
+    <button class="btn primary" onclick="handleSignUp()" style="width:100%;margin-bottom:6px;">Sign Up</button>
+    <button class="btn success" onclick="handleSignIn()" style="width:100%;">Log In</button>
+    <div id="auth-msg" style="margin-top:10px;font-size:12px;color:#ef4444;text-align:center;"></div>
+</div>
+
+<!-- GAME UI (Hidden until login) -->
+<div class="app-container" id="game-ui" style="display:none;">
     <div class="top-bar">
         <div class="resource-group">
             <div class="res gold"><div class="res-main">Gold: <span id="res-gold">0</span></div><div class="res-rate" id="res-gold-rate">+0</div></div>
@@ -210,7 +223,7 @@ input[type=number]{width:60px}
             <input type="text" id="cheat-input" placeholder="test console..." style="width:180px;" onkeydown="if(event.key==='Enter')runCheat()">
             <button class="btn small" onclick="runCheat()">Run</button>
         </div>
-        <button class="btn success" id="next-turn-btn" style="padding:8px 30px;font-size:14px;">End Turn</button>
+        <button class="btn success" id="next-turn-btn" onclick="if(typeof nextTurn === 'function') nextTurn(); saveGameState();" style="padding:8px 30px;font-size:14px;">End Turn</button>
     </div>
 </div>
 
@@ -239,6 +252,87 @@ input[type=number]{width:60px}
 </div></div></div>
 
 <script>
+
+// ============================================================================
+// SUPABASE SETUP & AUTHENTICATION
+// ============================================================================
+// REPLACE THESE WITH YOUR ACTUAL SUPABASE URL AND ANON KEY
+const SUPABASE_URL = 'https://jpnpckeytfpjxkhokqmd.supabase.co'; 
+const SUPABASE_ANON_KEY = 'sb_publishable_c5smsyOgGrTrpcN_eMjdOA_TU_68qF_'; 
+
+const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+async function handleSignUp() {
+    const email = document.getElementById('auth-email').value;
+    const password = document.getElementById('auth-password').value;
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    if (error) return document.getElementById('auth-msg').textContent = error.message;
+    if (data.user && !data.session) {
+        document.getElementById('auth-msg').style.color = '#eab308';
+        document.getElementById('auth-msg').textContent = "Check your email for a confirmation link!";
+    } else if (data.session) {
+        enterGame(data.user);
+    }
+}
+
+async function handleSignIn() {
+    const email = document.getElementById('auth-email').value;
+    const password = document.getElementById('auth-password').value;
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) return document.getElementById('auth-msg').textContent = error.message;
+    enterGame(data.user);
+}
+
+async function enterGame(user) {
+    document.body.classList.add('logged-in');
+    await loadGameState(user.id);
+}
+
+// Check if user is already logged in when page loads
+async function checkSession() {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+        enterGame(session.user);
+    }
+}
+window.addEventListener('DOMContentLoaded', checkSession);
+
+// ============================================================================
+// SAVE/LOAD LOGIC
+// ============================================================================
+async function loadGameState(userId) {
+    const { data, error } = await supabase
+        .from('game_states')
+        .select('state_data')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    if (data && data.state_data) {
+        // Completely overwrite the state with the database data
+        state = data.state_data;
+    }
+    
+    // Show the game UI once data is loaded
+    document.getElementById('auth-screen').style.display = 'none';
+    document.getElementById('game-ui').style.display = 'flex';
+    
+    renderAll(); // Re-render game with loaded data
+}
+
+async function saveGameState() {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const { error } = await supabase.from('game_states').upsert({
+        user_id: user.id,
+        state_data: JSON.parse(JSON.stringify(state)), // Strip functions to save pure JSON
+        updated_at: new Date().toISOString()
+    });
+    
+    if (error) console.error("Save failed:", error);
+    else console.log("Game saved successfully.");
+}
+
 // ============================================================================
 // DATA
 // ============================================================================
@@ -401,7 +495,7 @@ function makeTown(id,name,x,y,isPlayer,allianceId){
     };
 }
 
-const state = {
+let state = {
     turn:1, activeCityIndex:0, playerAllianceId:'you', playerMemberName:'You', playerRoles:['r1'],
     alliances:{
         you:{ id:'you', name:'Your Dominion', ticker:'YOU', color:'#eab308', isPlayer:true, desc:'A rising power.', diplomacy:{}, members:[],
@@ -601,6 +695,21 @@ function declareWarBetween(a,b){
 // ============================================================================
 // RENDERING
 // ============================================================================
+function renderAll(){
+    // If the game UI isn't loaded yet, don't try to render
+    if (document.getElementById('game-ui').style.display === 'none') return;
+
+    renderTopBar();
+    if (document.getElementById('view-cities').classList.contains('active')) renderCities();
+    if (document.getElementById('view-production').classList.contains('active')) renderProduction();
+    if (document.getElementById('view-military').classList.contains('active')) renderMilitary();
+    if (document.getElementById('view-trades').classList.contains('active')) renderTrades();
+    if (document.getElementById('view-research').classList.contains('active')) renderResearch();
+    if (document.getElementById('view-alliance').classList.contains('active')) renderAlliance();
+    if (document.getElementById('view-map').classList.contains('active')) renderMap();
+    renderLogs();
+}
+
 function renderTopBar(){
     const city=activeCity(), prod=townProduction(city), up=townUpkeep(city);
     document.getElementById('res-gold').textContent=Math.floor(city.resources.gold);
