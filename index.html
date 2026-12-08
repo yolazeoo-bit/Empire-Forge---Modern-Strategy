@@ -90,6 +90,14 @@ input[type=number]{width:60px}
 .cap-fill{height:100%;background:#22c55e}
 .town-menu-item{background:#222;border:1px solid #444;padding:10px;margin-bottom:6px;cursor:pointer}
 .town-menu-item:hover{background:#333;border-color:#eab308}
+.town-cell{position:absolute;pointer-events:none;z-index:11;border:calc(1px*var(--inv,1)) solid #fff;border-radius:2px}
+.town-label{display:none;position:absolute;top:100%;left:50%;transform:translateX(-50%) scale(var(--inv,1));transform-origin:50% 0;white-space:nowrap;font-size:9px;color:#fde047;background:rgba(0,0,0,.8);padding:1px 3px;border-radius:2px}
+.labels-on .town-label{display:block}
+.province-panel{background:#222;border:1px solid #444;padding:10px;margin-top:14px}
+.town-tab{background:#1a1a1a;border:1px solid #444;color:#ccc;padding:4px 10px;cursor:pointer;font-size:12px}
+.town-tab.active{border-color:#eab308;color:#eab308;font-weight:bold}
+.airstrip-box{background:#18222e;border:1px solid #3b6ea5;padding:10px;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.perm-badge{display:inline-block;padding:1px 5px;font-size:10px;border:1px solid #444;background:#1a1a1a;margin-right:3px}
 .rich-toolbar{display:flex;flex-wrap:wrap;gap:2px;background:#222;padding:4px;border:1px solid #444;border-bottom:none}
 .rich-toolbar button{background:#333;border:1px solid #555;color:#ddd;padding:4px 8px;cursor:pointer;font-size:12px}
 .rich-toolbar button:hover{background:#444}
@@ -137,6 +145,7 @@ input[type=number]{width:60px}
             <div id="active-city-header" style="margin-bottom:10px;"></div>
             <div id="city-warning"></div>
             <div class="plots-grid" id="plots-container"></div>
+            <div id="province-container"></div>
         </div>
 
         <div id="view-production" class="view">
@@ -261,10 +270,20 @@ const BUILDINGS_DATA = {
     hangar:     { name:'Hangar', desc:'Houses & trains Jets.', maxLevel:10, baseCost:{gold:350,wood:120,steel:80,aluminium:40}, costMult:1.7, baseTime:6, timeMult:1.3, req:'aviation_tech', production:null, pop:22, workers:11, limit:3 },
     shipyard:   { name:'Shipyard', desc:'Builds & trains ships.', maxLevel:10, baseCost:{gold:400,wood:200,steel:100}, costMult:1.7, baseTime:6, timeMult:1.3, req:'naval_tech', production:null, pop:25, workers:12, limit:2 },
     launch_silo:{ name:'Launch Silo', desc:'Houses missile & nuke launchers.', maxLevel:10, baseCost:{gold:500,steel:120,aluminium:60}, costMult:1.8, baseTime:7, timeMult:1.3, req:'rocket_tech', production:null, pop:20, workers:10, limit:2 },
-    intel_center:{ name:'Intel Center', desc:'Trains Special Units, Scouts, Thieves & Breakers.', maxLevel:10, baseCost:{gold:300,wood:80,glass:40}, costMult:1.6, baseTime:5, timeMult:1.25, req:'special_tech', production:null, pop:18, workers:9, limit:2 },
+    intel_center:{ name:'Intel Center', desc:'Trains Special Units, Spies & Thieves.', maxLevel:10, baseCost:{gold:300,wood:80,glass:40}, costMult:1.6, baseTime:5, timeMult:1.25, req:'special_tech', production:null, pop:18, workers:9, limit:2 },
     trade_hub:  { name:'Trade Hub', desc:'Allows trading with local traders.', maxLevel:5, baseCost:{gold:500,wood:150,steel:50}, costMult:1.8, baseTime:4, timeMult:1.3, req:'trade_hub_tech', production:null, pop:30, workers:15, limit:2 }
 };
-const UNIT_BUILDING_MAP = { soldier:'barracks', tank:'factory', jet:'hangar', ship:'shipyard', carrier:'shipyard', transport:'shipyard', missile:'launch_silo', nuke:'launch_silo', special:'intel_center', cargo_van:'trade_hub', cargo_ship:'trade_hub', cargo_plane:'trade_hub', scout:'intel_center', thief:'intel_center', breaker:'intel_center' };
+const TOWN_BUILDINGS_DATA = {
+    airstrip:     { name:'Airstrip', desc:'Landing strip for jets. Lets cities land, refuel, redirect, and launch airstrikes.', maxLevel:5, baseCost:{gold:300,steel:40,aluminium:20}, costMult:1.65, baseTime:3, timeMult:1.3, req:'town_airstrips', limit:1 },
+    fuel_depot:   { name:'Fuel Depot', desc:'Produces +5 Jet Fuel/turn locally at this town for stationed jets.', maxLevel:5, baseCost:{gold:220,steel:30,oil:50}, costMult:1.6, baseTime:2, timeMult:1.25, req:'town_fueling', limit:1 },
+    outpost:      { name:'Garrison Outpost', desc:'Adds +120 Defense to the parent city and guards the province.', maxLevel:5, baseCost:{gold:200,wood:60,steel:20}, costMult:1.6, baseTime:2, timeMult:1.25, req:'town_fortifications', limit:2 },
+    granary:      { name:'Agricultural Estate', desc:'Grows the province by adding +15 idle population/level to the parent city.', maxLevel:5, baseCost:{gold:120,wood:50}, costMult:1.5, baseTime:2, timeMult:1.25, req:'town_agriculture', limit:2 },
+    prospect_camp:{ name:'Prospecting Camp', desc:'Extracts +8 Iron, +8 Coal, and +6 Oil/level per turn for the parent city.', maxLevel:5, baseCost:{gold:150,wood:40,iron:20}, costMult:1.6, baseTime:2, timeMult:1.25, req:'town_extraction', limit:2 },
+    market_stall: { name:'Provincial Market', desc:'Generates +45 Gold/level per turn for the parent city.', maxLevel:5, baseCost:{gold:180,wood:60}, costMult:1.6, baseTime:2, timeMult:1.25, req:'town_commerce', limit:2 },
+    watchtower:   { name:'Radar Watchtower', desc:'Reduces enemy Spy/Thief success and adds +5% Aviation strike bonus per level.', maxLevel:5, baseCost:{gold:240,glass:20,steel:25}, costMult:1.6, baseTime:3, timeMult:1.3, req:'town_radar', limit:1 },
+    supply_relay: { name:'Logistics Relay', desc:'Reduces parent city troop upkeep by 3%/level and provides +6 Wood/level.', maxLevel:5, baseCost:{gold:250,steel:35,wood:50}, costMult:1.65, baseTime:3, timeMult:1.3, req:'town_logistics', limit:1 }
+};
+const UNIT_BUILDING_MAP = { soldier:'barracks', tank:'factory', jet:'hangar', ship:'shipyard', carrier:'shipyard', transport:'shipyard', missile:'launch_silo', nuke:'launch_silo', special:'intel_center', cargo_van:'trade_hub', cargo_ship:'trade_hub', cargo_plane:'trade_hub', spy:'intel_center', thief:'intel_center' };
 
 const RESEARCH_DATA = {
     basic_construction:{ cat:'Infrastructure', name:'Basic Construction', desc:'Unlocks City Hall upgrades.', cost:50, time:1, reqBuilding:null },
@@ -300,7 +319,7 @@ const RESEARCH_DATA = {
     launcher_cmd_2:{ cat:'Warhead Forces', name:'Commander: Comet', desc:'Unlocks Warhead slot 2.', cost:900, time:7, reqBuilding:{building:'launch_silo',level:5} },
     launcher_cmd_3:{ cat:'Warhead Forces', name:'Commander: Doomsday', desc:'Unlocks Warhead slot 3.', cost:1400, time:9, reqBuilding:{building:'launch_silo',level:8} },
     launcher_upkeep:{ cat:'Warhead Forces', name:'Automated Silos', desc:'-10% Warhead Upkeep.', cost:1000, time:8, reqBuilding:{building:'launch_silo',level:4} },
-    special_tech:{ cat:'Special Forces', name:'Special Operations', desc:'Unlocks Intel Center, Special Units, Scouts, Thieves & Breakers.', cost:500, time:5, reqBuilding:{building:'barracks',level:3} },
+    special_tech:{ cat:'Special Forces', name:'Special Operations', desc:'Unlocks Intel Center, Special Units, Spies & Thieves.', cost:500, time:5, reqBuilding:{building:'barracks',level:3} },
     special_upkeep:{ cat:'Special Forces', name:'Ghost Protocol', desc:'-15% Special Upkeep.', cost:1100, time:8, reqBuilding:{building:'intel_center',level:4} },
     trade_hub_tech:{ cat:'Trade', name:'Trade Hubs', desc:'Unlocks Trade Hub building.', cost:400, time:4, reqBuilding:{building:'townhall',level:3} },
     cargo_vans:{ cat:'Trade', name:'Cargo Vans', desc:'Unlocks Cargo Vans for land trade.', cost:300, time:3, reqBuilding:{building:'trade_hub',level:1} },
@@ -310,7 +329,15 @@ const RESEARCH_DATA = {
     trade_profit_2:{ cat:'Trade', name:'Trade Efficiency II', desc:'+20% Gold from trades.', cost:1000, time:7, reqBuilding:{building:'trade_hub',level:4} },
     diplomacy:{ cat:'Diplomacy', name:'Diplomacy', desc:'Diplomatic expertise (no direct effect yet).', cost:500, time:3, reqBuilding:null },
     trade_agreements:{ cat:'Diplomacy', name:'Trade Agreements', desc:'+10% resource production.', cost:300, time:3, reqBuilding:{building:'townhall',level:3} },
-    diplo_upkeep:{ cat:'Diplomacy', name:'Foreign Aid', desc:'-10% all Upkeep.', cost:1200, time:9, reqBuilding:{building:'townhall',level:5} }
+    diplo_upkeep:{ cat:'Diplomacy', name:'Foreign Aid', desc:'-10% all Upkeep.', cost:1200, time:9, reqBuilding:{building:'townhall',level:5} },
+    town_agriculture:{ cat:'Town Buildings', name:'Provincial Agriculture', desc:'Unlocks Agricultural Estate in province towns (+city population).', cost:120, time:2, reqBuilding:{building:'townhall',level:1} },
+    town_commerce:{ cat:'Town Buildings', name:'Rural Markets', desc:'Unlocks Provincial Market in province towns (+gold/turn).', cost:160, time:2, reqBuilding:{building:'townhall',level:1} },
+    town_extraction:{ cat:'Town Buildings', name:'Provincial Prospecting', desc:'Unlocks Prospecting Camp in province towns (+iron/coal/oil).', cost:180, time:3, reqBuilding:{building:'iron_mine',level:1} },
+    town_fortifications:{ cat:'Town Buildings', name:'Outpost Fortifications', desc:'Unlocks Garrison Outpost in province towns (+city defense).', cost:220, time:3, reqBuilding:{building:'townhall',level:2} },
+    town_logistics:{ cat:'Town Buildings', name:'Provincial Logistics', desc:'Unlocks Logistics Relay in province towns (-upkeep, +wood).', cost:260, time:3, reqBuilding:{building:'townhall',level:2} },
+    town_fueling:{ cat:'Town Buildings', name:'Forward Fueling', desc:'Unlocks Fuel Depot in province towns (+local jet fuel).', cost:300, time:4, reqBuilding:{building:'refinery',level:1} },
+    town_airstrips:{ cat:'Town Buildings', name:'Forward Airstrips', desc:'Unlocks Airstrip in province towns (land, refuel & redirect jets).', cost:450, time:5, reqBuilding:{building:'hangar',level:1} },
+    town_radar:{ cat:'Town Buildings', name:'Early Warning Radar', desc:'Unlocks Radar Watchtower in province towns (anti-spy & air bonus).', cost:380, time:4, reqBuilding:{building:'intel_center',level:1} }
 };
 
 const FORCES = {
@@ -333,9 +360,8 @@ const UNITS = {
     cargo_van:{ name:'Cargo Vans', force:'trade', req:{steel:2}, ammo:null, upkeep:1, str:0, time:2, tech:'cargo_vans', cap:10 },
     cargo_ship:{ name:'Cargo Ships', force:'trade', req:{steel:8,ship_hull:1}, ammo:null, upkeep:5, str:0, time:4, tech:'cargo_ships', cap:5 },
     cargo_plane:{ name:'Cargo Planes', force:'trade', req:{aluminium:5,jet_engine:1}, ammo:null, upkeep:8, str:0, time:5, tech:'cargo_planes', cap:3 },
-    scout:   { name:'Scouts', force:'diplo', req:{rifle:1,glass:1}, ammo:null, upkeep:3, str:0, time:2, tech:'special_tech', cap:10 },
-    thief:   { name:'Thieves', force:'diplo', req:{rifle:1,ammo:1}, ammo:null, upkeep:4, str:0, time:3, tech:'special_tech', cap:10 },
-    breaker: { name:'Breakers', force:'diplo', req:{steel:3,ammunition:2}, ammo:null, upkeep:6, str:0, time:4, tech:'special_tech', cap:5 }
+    spy:     { name:'Spies', force:'diplo', req:{rifle:1,glass:1}, ammo:null, upkeep:3, str:0, time:2, tech:'special_tech', cap:10 },
+    thief:   { name:'Thieves', force:'diplo', req:{rifle:1,ammo:1}, ammo:null, upkeep:4, str:0, time:3, tech:'special_tech', cap:10 }
 };
 const REFINE_RECIPES = {
     steel:{ name:'Steel', cost:{iron:2,coal:2}, time:1, out:1, req:'steel_mill' },
@@ -409,33 +435,76 @@ function pip(px,py,a){ let inside=false; for(let i=0,n=a.length/2,j=n-1;i<n;j=i+
         LAND[r*COLS+c]=1;
         for(const R of regB){ if(inB(R.b,px,py)&&pip(px,py,R.p)){ REG[r*COLS+c]=R.i; break; } }
     }
-    // distance to sea (4-neighbour) so rivers can flow towards the coast
-    const sd=new Int16Array(N).fill(-1), q=[];
+    // 8-direction chamfer distance to sea (2 = orthogonal, 3 = diagonal) so drainage follows true coastal geometry
+    const sd=new Int32Array(N).fill(1e6), q=[];
     for(let i=0;i<N;i++) if(!LAND[i]){ sd[i]=0; q.push(i); }
-    const d4=[[1,0],[-1,0],[0,1],[0,-1]];
-    for(let h=0;h<q.length;h++){ const i=q[h], c=i%COLS, r=(i/COLS)|0;
-        for(const [dx,dy] of d4){ const nc=c+dx,nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue; const ni=nr*COLS+nc; if(sd[ni]<0){ sd[ni]=sd[i]+1; q.push(ni); } } }
-    // seeded rivers: most regions get some, a few get none
+    const d8=[[1,0,2],[-1,0,2],[0,1,2],[0,-1,2],[1,1,3],[1,-1,3],[-1,1,3],[-1,-1,3]];
+    for(let h=0;h<q.length;h++){
+        const i=q[h], c=i%COLS, r=(i/COLS)|0;
+        for(const [dx,dy,w] of d8){
+            const nc=c+dx,nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue;
+            const ni=nr*COLS+nc;
+            if(sd[ni]>sd[i]+w){ sd[ni]=sd[i]+w; q.push(ni); }
+        }
+    }
+    // Smooth terrain ridge/basin elevation so rivers start in continental highlands and flow cross-border to the coast
     let seed=20260607; const rnd=()=>{ seed|=0; seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return((t^t>>>14)>>>0)/4294967296; };
-    const byReg={}; for(let i=0;i<N;i++) if(REG[i]>=0) (byReg[REG[i]]=byReg[REG[i]]||[]).push(i);
-    for(const rk in byReg){
-        const reg=+rk, cells=byReg[rk];
-        if(cells.length<25||rnd()>=0.72) continue;                    // small or unlucky regions: no rivers
-        const count=1+Math.floor(rnd()*Math.min(3,1+cells.length/120));
-        for(let k=0;k<count;k++){
-            const inland=cells.filter(i=>sd[i]>=2), pool=inland.length?inland:cells;
-            let cur=pool[(rnd()*pool.length)|0]; const path=[cur], seen=new Set([cur]);
-            for(let step=0;step<70;step++){
-                if(sd[cur]===1) break;                                  // reached the sea
-                const c=cur%COLS, r=(cur/COLS)|0, cand=[];
-                for(const [dx,dy] of d4){ const nc=c+dx,nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue; const ni=nr*COLS+nc; if(!LAND[ni]||REG[ni]!==reg||seen.has(ni)) continue; cand.push(ni); }
-                if(!cand.length) break;
-                const down=cand.filter(n=>sd[n]<sd[cur]); let nxt;
-                if(down.length&&rnd()<.55) nxt=down[(rnd()*down.length)|0];
-                else { const ok=cand.filter(n=>sd[n]<=sd[cur]+1), a=ok.length?ok:cand; nxt=a[(rnd()*a.length)|0]; }
-                path.push(nxt); seen.add(nxt); cur=nxt;
+    const elev=new Float32Array(N);
+    for(let i=0;i<N;i++){
+        if(!LAND[i]) continue;
+        const c=i%COLS, r=(i/COLS)|0;
+        const ridge=Math.sin(c*0.09+r*0.05)*1.4+Math.cos(c*0.04-r*0.11)*1.1;
+        elev[i]=sd[i]+ridge;
+    }
+    // Pick spaced-out inland highland headwaters (sd >= 14 ~ 7+ squares inland)
+    const heads=[], chosenHeads=[];
+    for(let i=0;i<N;i++) if(LAND[i]&&sd[i]>=14) heads.push(i);
+    heads.sort((a,b)=>elev[b]-elev[a]);
+    for(const hi of heads){
+        const hc=hi%COLS, hr=(hi/COLS)|0;
+        if(chosenHeads.some(o=>Math.hypot(hc-o%COLS,hr-((o/COLS)|0))<13)) continue;
+        chosenHeads.push(hi);
+        if(chosenHeads.length>=28) break;
+    }
+    // Trace each river strictly downhill toward the sea (merging cleanly into existing rivers as tributaries)
+    for(const start of chosenHeads){
+        let cur=start, pdx=0, pdy=0, merged=false, seaEdge=null;
+        const path=[cur], seen=new Set([cur]);
+        for(let step=0;step<140;step++){
+            const c=cur%COLS, r=(cur/COLS)|0;
+            // Check if adjacent to sea
+            let adjSea=null;
+            for(const [dx,dy] of d8){
+                const nc=c+dx, nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue;
+                const ni=nr*COLS+nc;
+                if(!LAND[ni]){ adjSea=[nc-CX0,CY0-nr]; break; }
             }
-            if(path.length>=6){ path.forEach(i=>RIVER[i]=1); RIVERS.push({region:reg,cells:path.map(i=>[i%COLS-CX0,CY0-((i/COLS)|0)])}); }
+            if(adjSea){ seaEdge=adjSea; break; }
+            // Evaluate downhill land neighbors (always strictly closer to sea to prevent loops/intestine coils)
+            let best=-1, bestScore=-1e9, bdx=0, bdy=0;
+            for(const [dx,dy] of d8){
+                const nc=c+dx, nr=r+dy; if(nc<0||nc>=COLS||nr<0||nr>=ROWS) continue;
+                const ni=nr*COLS+nc;
+                if(!LAND[ni]||seen.has(ni)) continue;
+                if(sd[ni]>=sd[cur]) continue; // strict monotonic descent toward coast
+                // Avoid sharp >90deg reversals
+                if((pdx||pdy)&&(dx*pdx+dy*pdy)<0) continue;
+                const momentum=(pdx||pdy)?(dx*pdx+dy*pdy)*1.8:0;
+                const tribBonus=RIVER[ni]?12:0;
+                const score=(sd[cur]-sd[ni])*4+(elev[cur]-elev[ni])+momentum+tribBonus+(rnd()-0.5)*0.9;
+                if(score>bestScore){ bestScore=score; best=ni; bdx=dx; bdy=dy; }
+            }
+            if(best<0) break;
+            path.push(best); seen.add(best); cur=best; pdx=bdx; pdy=bdy;
+            if(RIVER[best]){ merged=true; break; }
+        }
+        if((seaEdge||merged)&&path.length>=6){
+            path.forEach(i=>RIVER[i]=1);
+            RIVERS.push({
+                tributary:merged,
+                seaMouth:seaEdge,
+                cells:path.map(i=>[i%COLS-CX0,CY0-((i/COLS)|0)])
+            });
         }
     }
     // distance (8-neighbour) from any water: sea OR river. Naval units can reach anything near water.
@@ -461,20 +530,60 @@ const allCities=()=>[...state.cities,...state.otherCities];
 const cityAt=(x,y)=>allCities().find(c=>c.x===x&&c.y===y);
 const takenSet=()=>new Set(allCities().map(c=>c.x+','+c.y));
 const TERR_R=3;
-function territoryOwner(x,y){ let best=null,bd=99; for(const c of allCities()){ const d=Math.max(Math.abs(c.x-x),Math.abs(c.y-y)); if(d<=TERR_R&&d<bd){ best=c; bd=d; } } return best; }
+const MAX_PROVINCE_TOWNS=4, INIT_PROVINCE_TOWNS=3;
+const TOWN_NAMES=['Oakvale','Ironbridge','Redford','Ashford','Stonebrook','Westport','Greymill','Highfield','Fairhaven','Coldwater','Pinecrest','Briarwood','Northwatch','Silverbrook','Millbrook','Crossroads'];
+let townIdCounter=1, flightIdCounter=1;
+function provinceOwner(x,y){ let best=null,bd=99; for(const c of allCities()){ const d=Math.max(Math.abs(c.x-x),Math.abs(c.y-y)); if(d<=TERR_R&&d<bd){ best=c; bd=d; } } return best; }
+const territoryOwner=provinceOwner;
+const provinceName=c=>c.name+' Province';
+const allSubTowns=()=>allCities().flatMap(c=>c.towns||[]);
+const subTownAt=(x,y)=>allSubTowns().find(t=>t.x===x&&t.y===y);
+const subTownById=id=>allSubTowns().find(t=>t.id===id);
+const townParentCity=t=>allCities().find(c=>c.id===t.cityId);
+
+function createSubTown(city,name,x,y){
+    return {
+        id:'tw'+(townIdCounter++), cityId:city.id, name, x, y,
+        plots:Array(7).fill(null),
+        constructionQueue:[],
+        jets:0, jetFuel:0, wingFuel:0
+    };
+}
+function spawnProvinceTowns(city,count){
+    const candidates=[];
+    for(let dx=-TERR_R;dx<=TERR_R;dx++) for(let dy=-TERR_R;dy<=TERR_R;dy++){
+        if(!dx&&!dy) continue;
+        const x=city.x+dx, y=city.y+dy;
+        if(!inGrid(x,y)||LAND[idx(x,y)]!==1||RIVER[idx(x,y)]) continue;
+        if(START_TAKEN.has(x+','+y)) continue;
+        candidates.push({x,y,d:Math.abs(dx)+Math.abs(dy)});
+    }
+    // Prefer well-spaced squares inside the 7x7 province
+    candidates.sort((a,b)=>b.d-a.d);
+    for(const cand of candidates){
+        if(city.towns.length>=count) break;
+        if(city.towns.some(t=>Math.abs(t.x-cand.x)<=1&&Math.abs(t.y-cand.y)<=1)) continue;
+        const nm=TOWN_NAMES[(townIdCounter+city.towns.length*3)%TOWN_NAMES.length];
+        city.towns.push(createSubTown(city,nm,cand.x,cand.y));
+        START_TAKEN.add(cand.x+','+cand.y);
+    }
+}
 
 function makeTown(id,name,x,y,isPlayer,allianceId){
     const cmd=()=>({name:'Unnamed'});
     const troops={}; Object.keys(UNITS).forEach(k=>troops[k]={count:0,prod:0});
-    return {
+    const c={
         id,name,x,y,isPlayer,allianceId, isCoastal:isCoastalCell(x,y), taxRate:30,
         resources:{gold:15000,oil:1000,iron:1000,coal:1000,bauxite:500,silica:500,wood:2000},
         inventory:{steel:0,aluminium:0,glass:0,gasoline:0,ammunition:0,rifle:0,jet_engine:0,ship_hull:0,missile_body:0,nuke_core:0,ammo:0,jet_fuel:0,naval_fuel:0,rocket_fuel:0},
         plots:Array(30).fill(null).map((_,i)=>i===0?{type:'townhall',level:1}:null),
+        towns:[],
         troops,
         commanders:{land:[cmd(),cmd(),cmd()],aviation:[cmd(),cmd(),cmd()],naval:[cmd(),cmd(),cmd()],launchers:[cmd(),cmd(),cmd()],special:[]},
         research:{}, researchQueue:[], constructionQueue:[], productionQueue:[], trainingQueue:[]
     };
+    spawnProvinceTowns(c,INIT_PROVINCE_TOWNS);
+    return c;
 }
 
 function mkStart(id,name,px,py,isPlayer,al){
@@ -482,9 +591,9 @@ function mkStart(id,name,px,py,isPlayer,al){
     START_TAKEN.add(c.x+','+c.y); return makeTown(id,name,c.x,c.y,isPlayer,al);
 }
 const state = {
-    turn:1, activeCityIndex:0, playerAllianceId:'you', playerMemberName:'You', playerRoles:['r1'],
+    turn:1, activeCityIndex:0, activeTownId:null, playerAllianceId:'you', playerMemberName:'You', playerRoles:['r1'],
     alliances:{
-        you:{ id:'you', name:'Your Dominion', ticker:'YOU', color:'#eab308', isPlayer:true, desc:'A rising power.', diplomacy:{}, members:[],
+        you:{ id:'you', name:'Your Dominion', ticker:'YOU', color:'#eab308', isPlayer:true, desc:'A rising power.', recruitOpen:true, recruitMsg:'Active empires welcome! Coordinate trade, defense, and airfields.', pendingInvites:[], diplomacy:{}, members:[],
             roles:[
                 {id:'r1',name:'Founder',perms:{invite:true,diplo:true,kick:true,manage:true}},
                 {id:'r2',name:'Officer',perms:{invite:true,diplo:true,kick:false,manage:false}},
@@ -498,16 +607,16 @@ const state = {
     otherCities:[ mkStart('c3','Dunmoor',SP.dun[0],SP.dun[1],false,'dun'), mkStart('c4','Ravenhold',SP.red[0],SP.red[1],false,'red') ],
     proposals:{outgoing:[],incoming:[]},
     logs:[], prodTab:'refine', milTab:'overview', tradeTab:'hubs', researchSubTab:'overview',
-    atk:{target:null,force:'land'}, allianceTab:'diplomacy', mapTab:'area',
+    atk:{target:null,force:'land'}, allianceTab:'overview', mapTab:'area',
     mapView:{zoom:1,panX:0,panY:0,initialized:false}, mapNat:null,
-    showDots:false, noUpkeep:false, lastReport:null, occupations:[]
+    showDots:false, noUpkeep:false, lastReport:null, occupations:[], airFlights:[]
 };
 state.otherCities.forEach(c=>{ c.maxDef=c.defense=(c.id==='c4'?2000:500); });
 state.cities.forEach(c=>{ c.maxDef=c.defense=500; });
 state.alliances.red.members=['c4']; state.alliances.dun.members=['c3']; state.alliances.you.members=['c1'];
 state.alliances.you.diplomacy.red='war'; state.alliances.you.diplomacy.dun='none';
 state.alliances.red.diplomacy.you='war'; state.alliances.dun.diplomacy.you='none';
-// enemy garrisons so scouts have something to report
+// enemy garrisons so spies have something to report
 (function(){
     const rv=state.otherCities.find(c=>c.id==='c4'), du=state.otherCities.find(c=>c.id==='c3');
     rv.troops.soldier.count=300; rv.troops.tank.count=40; rv.troops.jet.count=10; rv.troops.special.count=5;
@@ -533,20 +642,31 @@ function showView(id){
     document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===id));
     if(id==='view-map') renderMap();
 }
+function townBuildingLevelSum(city,type){
+    let sum=0;
+    (city.towns||[]).forEach(t=>t.plots.forEach(p=>{ if(p&&p.type===type&&p.level>0) sum+=p.level; }));
+    return sum;
+}
 function townPopulation(city){
     let pop=0,workers=0;
     city.plots.forEach(p=>{ if(!p) return; const b=BUILDINGS_DATA[p.type]; pop+=(b.pop||0)*p.level; workers+=(b.workers||0)*p.level; });
+    pop+=townBuildingLevelSum(city,'granary')*15;
     return {total:pop,workers:Math.min(workers,pop),idle:Math.max(0,pop-workers)};
 }
 function townBaseProduction(city){
     const prod={oil:0,iron:0,coal:0,bauxite:0,silica:0,wood:0};
     city.plots.forEach(p=>{ if(!p) return; const b=BUILDINGS_DATA[p.type]; if(!b.production) return; for(const [r,a] of Object.entries(b.production)) prod[r]+=a*p.level; });
+    const pc=townBuildingLevelSum(city,'prospect_camp');
+    if(pc){ prod.iron+=pc*8; prod.coal+=pc*8; prod.oil+=pc*6; }
+    const sr=townBuildingLevelSum(city,'supply_relay');
+    if(sr) prod.wood+=sr*6;
     if(researched(city,'trade_agreements')) for(const r in prod) prod[r]=Math.floor(prod[r]*1.1);
     return prod;
 }
 function townProduction(city){
     const base=townBaseProduction(city), pop=townPopulation(city), tax=city.taxRate/100, m=1-tax;
-    const out={gold:Math.floor(pop.idle*2*tax*2)};
+    const marketGold=townBuildingLevelSum(city,'market_stall')*45;
+    const out={gold:Math.floor(pop.idle*2*tax*2)+marketGold};
     for(const r in base) out[r]=Math.floor(base[r]*m);
     return out;
 }
@@ -565,9 +685,14 @@ function townUpkeep(city){
     }
     const bCount=city.plots.filter(p=>p&&p.type==='barracks'&&p.level>0).length;
     let red=0; for(let i=0;i<bCount;i++) red+=0.05/Math.pow(4,i);
+    red+=townBuildingLevelSum(city,'supply_relay')*0.03;
     red=Math.min(red,.8);
     return {final:Math.max(0,Math.floor(base*(1-red))),reduction:Math.floor(red*100)};
 }
+function getTownBuildingCost(key,level){ const b=TOWN_BUILDINGS_DATA[key],m=Math.pow(b.costMult,level-1),c={}; for(const [r,base] of Object.entries(b.baseCost)) c[r]=Math.floor(base*m); return c; }
+function getTownBuildingTime(key,level){ const b=TOWN_BUILDINGS_DATA[key]; return level===1?b.baseTime:Math.floor(b.baseTime*Math.pow(b.timeMult,level-1)); }
+function townAirstripCap(town){ let lv=0; town.plots.forEach(p=>{ if(p&&p.type==='airstrip'&&p.level>0) lv+=p.level; }); return lv*5; }
+function townWatchtowerBonus(town){ let lv=0; town.plots.forEach(p=>{ if(p&&p.type==='watchtower'&&p.level>0) lv+=p.level; }); return lv*5; }
 function getBuildingCost(key,level){ const b=BUILDINGS_DATA[key],m=Math.pow(b.costMult,level-1),c={}; for(const [r,base] of Object.entries(b.baseCost)) c[r]=Math.floor(base*m); return c; }
 function getBuildingTime(key,level){ const b=BUILDINGS_DATA[key]; return level===1?b.baseTime:Math.floor(b.baseTime*Math.pow(b.timeMult,level-1)); }
 function formatCost(cost){ const p=[]; if(cost.gold) p.push(cost.gold+'g'); for(const r of ['oil','iron','coal','bauxite','silica','wood','steel','aluminium','glass']) if(cost[r]) p.push(cost[r]+' '+r); return p.join(', ')||'Free'; }
@@ -769,6 +894,324 @@ function renderCities(){
     });
     const nextCost=1000*state.cities.length, btn=document.getElementById('found-city-btn');
     btn.textContent=`Found New City (${nextCost}g)`; btn.disabled=city.resources.gold<nextCost;
+    renderProvinceSection(city);
+}
+
+function renderProvinceSection(city){
+    const wrap=document.getElementById('province-container');
+    if(!wrap) return;
+    const towns=city.towns||[];
+    if(!towns.some(t=>t.id===state.activeTownId)) state.activeTownId=towns[0]?towns[0].id:null;
+    const town=towns.find(t=>t.id===state.activeTownId)||null;
+
+    let html=`<div class="province-panel">
+        <div class="flex-between" style="margin-bottom:8px;">
+            <h3>${esc(provinceName(city))} <span class="text-muted">(7x7 around ${esc(city.name)}) — Towns: ${towns.length}/${MAX_PROVINCE_TOWNS}</span></h3>
+            <button class="btn primary small" onclick="establishProvinceTown()" ${towns.length>=MAX_PROVINCE_TOWNS?'disabled':''}>+ Establish Town (400g, 100 wood)</button>
+        </div>`;
+
+    if(!towns.length){
+        html+=`<div class="text-muted">No towns in this province yet. Establish one above or click a land square inside your 7x7 province on the World Map.</div></div>`;
+        wrap.innerHTML=html; return;
+    }
+
+    html+=`<div class="flex-row" style="margin-bottom:10px;">`;
+    towns.forEach(t=>{
+        const cap=townAirstripCap(t);
+        html+=`<button class="town-tab ${t.id===town.id?'active':''}" onclick="state.activeTownId='${t.id}';renderCities()">
+            ${esc(t.name)} <span class="text-muted">(${t.x},${t.y})</span>${cap?` ✈️${t.jets}/${cap}`:''}
+        </button>`;
+    });
+    html+=`</div>`;
+
+    if(town){
+        const cap=townAirstripCap(town), wt=townWatchtowerBonus(town);
+        html+=`<div class="list-item" style="margin-bottom:8px;">
+            <div><strong style="color:#eab308;">${esc(town.name)}</strong> <span class="text-muted">(${town.x}, ${town.y}) · Plots: ${town.plots.filter(p=>p).length}/7</span>
+            <div class="text-muted" style="font-size:11px;">Part of ${esc(provinceName(city))}${cap?` · Airstrip Cap: ${town.jets}/${cap} jets · Wing Fuel: ${town.wingFuel}/${town.jets*6} · Depot Fuel: ${town.jetFuel}`:''}${wt?` · Radar Bonus: +${wt}%`:''}</div></div>
+            <button class="btn small" onclick="renameSubTown('${town.id}')">Rename Town</button>
+        </div>`;
+
+        if(cap>0){
+            const donorCities=state.cities.filter(c=>c.troops.jet.count>0);
+            const otherAirstrips=allSubTowns().filter(t=>t.id!==town.id&&townParentCity(t)?.isPlayer&&townAirstripCap(t)>0);
+            const targets=state.otherCities.filter(c=>isAttackable(c.allianceId));
+            html+=`<div class="airstrip-box">
+                <div class="flex-between"><strong>✈️ ${esc(town.name)} Airstrip Operations</strong><span class="text-muted">Stationed Jets: <strong>${town.jets}/${cap}</strong> | Wing Fuel: <strong>${town.wingFuel}/${town.jets*6}</strong> | Local Depot: <strong>${town.jetFuel}</strong> jet_fuel</span></div>
+                <div class="flex-row" style="font-size:11px;">
+                    <span>Land Jets from City:</span>
+                    <select id="air-src-city">${donorCities.length?donorCities.map(c=>`<option value="${c.id}">${esc(c.name)} (${c.troops.jet.count} jets, ${c.inventory.jet_fuel||0} fuel)</option>`).join(''):'<option value="">No cities with jets</option>'}</select>
+                    <input type="number" id="air-land-amt" value="1" min="1" max="${Math.max(1,cap-town.jets)}" style="width:55px;">
+                    <button class="btn primary small" onclick="deployJetsToTown('${town.id}')" ${!donorCities.length||town.jets>=cap?'disabled':''}>Deploy Jets</button>
+                </div>
+                <div class="flex-row" style="font-size:11px;">
+                    <span>Fuel &amp; Refuel:</span>
+                    <input type="number" id="air-fuel-amt" value="12" min="1" style="width:55px;">
+                    <button class="btn small" onclick="sendFuelToTown('${town.id}')">Transfer Fuel from ${esc(city.name)}</button>
+                    <button class="btn success small" onclick="refuelTownJets('${town.id}')" ${town.jets<=0?'disabled':''}>Refuel Stationed Jets</button>
+                </div>
+                <div class="flex-row" style="font-size:11px;">
+                    <span>Redirect / Redeploy:</span>
+                    <input type="number" id="air-move-amt" value="${Math.max(1,town.jets)}" min="1" max="${Math.max(1,town.jets)}" style="width:55px;">
+                    <select id="air-move-dest">
+                        ${state.cities.map(c=>`<option value="city:${c.id}">City: ${esc(c.name)} (Hangar)</option>`).join('')}
+                        ${otherAirstrips.map(t=>`<option value="town:${t.id}">Town: ${esc(t.name)} (${esc(townParentCity(t).name)}) ${t.jets}/${townAirstripCap(t)}</option>`).join('')}
+                    </select>
+                    <button class="btn small" onclick="redeployJetsFromTown('${town.id}')" ${town.jets<=0?'disabled':''}>Fly / Relocate</button>
+                </div>
+                <div class="flex-row" style="font-size:11px;">
+                    <span>Airstrike from ${esc(town.name)}:</span>
+                    <select id="air-atk-target">${targets.length?targets.map(e=>`<option value="${e.id}">${esc(e.name)} [${state.alliances[e.allianceId].ticker}] Def ${Math.floor(e.defense)}</option>`).join(''):'<option value="">No targets</option>'}</select>
+                    <input type="number" id="air-atk-amt" value="${Math.max(1,Math.min(town.jets,Math.floor(town.wingFuel/6)))}" min="1" max="${Math.max(1,town.jets)}" style="width:55px;">
+                    <button class="btn danger small" onclick="launchTownAirstrike('${town.id}')" ${town.jets<=0||town.wingFuel<6||!targets.length?'disabled':''}>Launch Strike</button>
+                </div>
+            </div>`;
+        }
+
+        if(state.airFlights.length){
+            const allDestTowns=allSubTowns().filter(t=>townParentCity(t)?.isPlayer&&townAirstripCap(t)>0);
+            html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;background:#1a1a1a;">
+                <strong>🛫 Airborne Jet Squadrons (Redirect Mid-Flight)</strong>`;
+            state.airFlights.forEach(f=>{
+                const dName=f.destType==='city'?(cityById(f.destId)?.name||'City'):(subTownById(f.destId)?.name||'Town');
+                html+=`<div class="flex-row" style="width:100%;justify-content:space-between;font-size:11px;">
+                    <span>${f.jets} Jets (${esc(f.fromName)} → <strong>${esc(dName)}</strong>, ${Math.max(1,f.arriveTurn-state.turn)}t left)</span>
+                    <span class="flex-row">
+                        <select id="redir-${f.id}">
+                            ${state.cities.map(c=>`<option value="city:${c.id}" ${f.destType==='city'&&f.destId===c.id?'selected':''}>City: ${esc(c.name)}</option>`).join('')}
+                            ${allDestTowns.map(t=>`<option value="town:${t.id}" ${f.destType==='town'&&f.destId===t.id?'selected':''}>Town: ${esc(t.name)} (${t.jets}/${townAirstripCap(t)})</option>`).join('')}
+                        </select>
+                        <button class="btn primary small" onclick="redirectFlight('${f.id}')">Change Destination</button>
+                    </span>
+                </div>`;
+            });
+            html+=`</div>`;
+        }
+
+        html+=`<div class="plots-grid">`;
+        town.plots.forEach((plot,idx)=>{
+            if(!plot){
+                html+=`<div class="plot empty" onclick="openTownBuildModal('${town.id}',${idx})"><span>+ Construct (Town)</span></div>`;
+            } else {
+                const b=TOWN_BUILDINGS_DATA[plot.type];
+                const q=town.constructionQueue.find(x=>x.plotIndex===idx);
+                const isMax=plot.level>=b.maxLevel, nextLv=plot.level+1;
+                const cost=getTownBuildingCost(plot.type,nextLv), time=getTownBuildingTime(plot.type,nextLv);
+                html+=`<div class="plot">
+                    <div class="plot-header"><span>${b.name}</span><span class="text-gold">Lv.${plot.level}</span></div>
+                    <div class="text-muted" style="margin-bottom:4px;font-size:10px;flex-grow:1;">${b.desc}</div>
+                    <div class="plot-costs">${q?`Building Lv.${q.level}: ${q.finishTurn-state.turn}t left`:'Next: '+(isMax?'Max':formatCost(cost))}</div>
+                    <div class="plot-time">${isMax||q?'':`Time: ${time}t`}</div>
+                    <div class="flex-row" style="gap:4px;">
+                        <button class="btn" onclick="upgradeTownBuilding('${town.id}',${idx})" ${q||isMax?'disabled':''}>${q?'Building...':isMax?'Max':'Upgrade'}</button>
+                        <button class="btn danger small" onclick="demolishTownBuilding('${town.id}',${idx})" ${q?'disabled':''}>Demolish</button>
+                    </div>
+                </div>`;
+            }
+        });
+        html+=`</div>`;
+    }
+    html+=`</div>`;
+    wrap.innerHTML=html;
+}
+
+function establishProvinceTown(targetX,targetY){
+    const city=activeCity();
+    if((city.towns||[]).length>=MAX_PROVINCE_TOWNS) return alert(`This province already has ${MAX_PROVINCE_TOWNS} towns.`);
+    if(!canPay(city,{gold:400,wood:100})) return alert('Need 400 gold and 100 wood in '+city.name+'.');
+    let chosen=null;
+    if(targetX!==undefined&&targetY!==undefined){
+        if(provinceOwner(targetX,targetY)?.id!==city.id||terrainAt(targetX,targetY)!=='land'||cityAt(targetX,targetY)||subTownAt(targetX,targetY)) return alert('Invalid square in province.');
+        chosen={x:targetX,y:targetY};
+    } else {
+        for(let dx=-TERR_R;dx<=TERR_R&&!chosen;dx++) for(let dy=-TERR_R;dy<=TERR_R&&!chosen;dy++){
+            if(!dx&&!dy) continue;
+            const x=city.x+dx, y=city.y+dy;
+            if(terrainAt(x,y)==='land'&&!cityAt(x,y)&&!subTownAt(x,y)) chosen={x,y};
+        }
+    }
+    if(!chosen) return alert('No free land squares left in this 7x7 province.');
+    const defName=TOWN_NAMES[(townIdCounter+city.towns.length*2)%TOWN_NAMES.length];
+    const nm=prompt(`Name for new town in ${provinceName(city)} at (${chosen.x}, ${chosen.y}):`,defName);
+    if(!nm||!nm.trim()) return;
+    pay(city,{gold:400,wood:100});
+    const tw=createSubTown(city,nm.trim().slice(0,24),chosen.x,chosen.y);
+    city.towns.push(tw);
+    state.activeTownId=tw.id;
+    addLog(`Established town "${tw.name}" in ${provinceName(city)} at (${tw.x}, ${tw.y}).`,'green');
+    renderAll();
+}
+function renameSubTown(townId){
+    const tw=subTownById(townId); if(!tw) return;
+    const n=prompt('New town name:',tw.name);
+    if(n&&n.trim()){ tw.name=n.trim().slice(0,24); addLog(`Renamed town to ${tw.name}.`,'gold'); renderAll(); }
+}
+function openTownBuildModal(townId,plotIndex){
+    const tw=subTownById(townId), city=townParentCity(tw); if(!tw||!city) return;
+    const box=document.getElementById('build-modal-options');
+    box.innerHTML=Object.entries(TOWN_BUILDINGS_DATA).map(([key,b])=>{
+        const count=tw.plots.filter(p=>p&&p.type===key).length;
+        const techOk=!b.req||researched(city,b.req), limitOk=count<b.limit;
+        const cost=getTownBuildingCost(key,1), can=canPay(city,cost);
+        const why=!techOk?`Requires research in ${city.name}: ${RESEARCH_DATA[b.req].name}`:!limitOk?'Limit reached':!can?`Not enough resources in ${city.name}`:'';
+        return `<div class="list-item"><div class="list-item-info"><strong>${b.name}</strong><span class="text-muted">${b.desc}</span>
+            <span class="text-muted">Cost (paid by ${esc(city.name)}): ${formatCost(cost)} | ${getTownBuildingTime(key,1)}t | Built: ${count}/${b.limit}</span>
+            ${why?`<span class="text-red" style="font-size:10px;">${why}</span>`:''}</div>
+            <button class="btn primary" onclick="buildTownStructure('${townId}',${plotIndex},'${key}')" ${why?'disabled':''}>Build</button></div>`;
+    }).join('');
+    document.getElementById('build-modal').classList.add('active');
+}
+function buildTownStructure(townId,plotIndex,type){
+    const tw=subTownById(townId), city=townParentCity(tw), b=TOWN_BUILDINGS_DATA[type];
+    if(!tw||!city||tw.plots[plotIndex]) return;
+    if(b.req&&!researched(city,b.req)) return;
+    if(tw.plots.filter(p=>p&&p.type===type).length>=b.limit) return;
+    const cost=getTownBuildingCost(type,1); if(!canPay(city,cost)) return alert('Not enough resources in '+city.name+'.');
+    pay(city,cost);
+    tw.plots[plotIndex]={type,level:0};
+    tw.constructionQueue.push({plotIndex,type,level:1,finishTurn:state.turn+getTownBuildingTime(type,1)});
+    addLog(`${tw.name} (${provinceName(city)}): started building ${b.name}.`,'gold');
+    closeModal('build-modal'); renderAll();
+}
+function upgradeTownBuilding(townId,plotIndex){
+    const tw=subTownById(townId), city=townParentCity(tw), plot=tw&&tw.plots[plotIndex];
+    if(!tw||!city||!plot) return;
+    const b=TOWN_BUILDINGS_DATA[plot.type], target=plot.level+1;
+    if(plot.level>=b.maxLevel||tw.constructionQueue.some(q=>q.plotIndex===plotIndex)) return;
+    const cost=getTownBuildingCost(plot.type,target); if(!canPay(city,cost)) return alert('Not enough resources in '+city.name+'.');
+    pay(city,cost);
+    tw.constructionQueue.push({plotIndex,type:plot.type,level:target,finishTurn:state.turn+getTownBuildingTime(plot.type,target)});
+    addLog(`${tw.name}: upgrading ${b.name} to Lv.${target}.`,'gold'); renderAll();
+}
+function demolishTownBuilding(townId,plotIndex){
+    const tw=subTownById(townId), plot=tw&&tw.plots[plotIndex]; if(!tw||!plot) return;
+    if(tw.constructionQueue.some(q=>q.plotIndex===plotIndex)) return alert('Wait for construction to finish.');
+    if(!confirm(`Demolish ${TOWN_BUILDINGS_DATA[plot.type].name} in ${tw.name}? No refund.`)) return;
+    if(plot.level>1) plot.level--; else tw.plots[plotIndex]=null;
+    addLog(`${tw.name}: demolished ${TOWN_BUILDINGS_DATA[plot.type].name}.`,'red'); renderAll();
+}
+
+// ---- Town Airstrip Jet Operations ----
+function deployJetsToTown(townId){
+    const tw=subTownById(townId); if(!tw) return;
+    const srcId=document.getElementById('air-src-city')?.value;
+    const src=cityById(srcId); if(!src) return alert('Select a source city.');
+    const amt=Math.floor(+document.getElementById('air-land-amt').value||0);
+    if(amt<1) return alert('Enter how many jets to deploy.');
+    if(amt>src.troops.jet.count) return alert(`${src.name} only has ${src.troops.jet.count} jets.`);
+    const cap=townAirstripCap(tw);
+    const transit=state.airFlights.filter(f=>f.destType==='town'&&f.destId===tw.id).reduce((s,f)=>s+f.jets,0);
+    if(tw.jets+transit+amt>cap) return alert(`Airstrip capacity exceeded (${tw.jets+transit}/${cap}).`);
+    const fuelCost=amt*2;
+    if((src.inventory.jet_fuel||0)<fuelCost) return alert(`Need ${fuelCost} jet_fuel in ${src.name} to launch.`);
+    src.inventory.jet_fuel-=fuelCost;
+    src.troops.jet.count-=amt;
+    const dist=Math.hypot(tw.x-src.x,tw.y-src.y);
+    if(src.id===tw.cityId||dist<=5){
+        tw.jets+=amt;
+        addLog(`${src.name}: ${amt} Fighter Jets landed at ${tw.name} Airstrip.`,'green');
+    } else {
+        const turns=Math.max(1,Math.ceil(dist/25));
+        state.airFlights.push({id:'fl'+(flightIdCounter++),fromName:src.name,fromX:src.x,fromY:src.y,destType:'town',destId:tw.id,jets:amt,fuelPerJet:0,arriveTurn:state.turn+turns});
+        addLog(`${src.name}: ${amt} Fighter Jets launched toward ${tw.name} Airstrip (${turns}t flight).`,'gold');
+    }
+    renderAll();
+}
+function sendFuelToTown(townId){
+    const tw=subTownById(townId), city=townParentCity(tw); if(!tw||!city) return;
+    const amt=Math.floor(+document.getElementById('air-fuel-amt').value||0);
+    if(amt<1) return;
+    if((city.inventory.jet_fuel||0)<amt) return alert(`${city.name} only has ${city.inventory.jet_fuel||0} jet_fuel.`);
+    city.inventory.jet_fuel-=amt;
+    tw.jetFuel+=amt;
+    addLog(`Transferred ${amt} jet_fuel from ${city.name} to ${tw.name} Airstrip.`,'green');
+    renderAll();
+}
+function refuelTownJets(townId){
+    const tw=subTownById(townId), city=townParentCity(tw); if(!tw||!city||tw.jets<=0) return;
+    const needed=Math.max(0,tw.jets*6-tw.wingFuel);
+    if(!needed) return alert('All stationed jets are already fully fueled.');
+    let taken=Math.min(needed,tw.jetFuel);
+    tw.jetFuel-=taken;
+    let rem=needed-taken;
+    if(rem>0&&(city.inventory.jet_fuel||0)>0){
+        const fromCity=Math.min(rem,city.inventory.jet_fuel);
+        city.inventory.jet_fuel-=fromCity; taken+=fromCity;
+    }
+    if(taken<=0) return alert('No jet_fuel available at this town or parent city.');
+    tw.wingFuel+=taken;
+    addLog(`${tw.name}: refueled jets (+${taken} fuel, wing fuel now ${tw.wingFuel}/${tw.jets*6}).`,'green');
+    renderAll();
+}
+function redeployJetsFromTown(townId){
+    const tw=subTownById(townId); if(!tw||tw.jets<=0) return;
+    const amt=Math.floor(+document.getElementById('air-move-amt').value||0);
+    if(amt<1||amt>tw.jets) return alert(`You have ${tw.jets} jets at ${tw.name}.`);
+    const val=document.getElementById('air-move-dest').value;
+    const [destType,destId]=val.split(':');
+    const destObj=destType==='city'?cityById(destId):subTownById(destId);
+    if(!destObj) return;
+    if(destType==='town'){
+        const cap=townAirstripCap(destObj);
+        const transit=state.airFlights.filter(f=>f.destType==='town'&&f.destId===destObj.id).reduce((s,f)=>s+f.jets,0);
+        if(destObj.jets+transit+amt>cap) return alert(`${destObj.name} Airstrip does not have room (${destObj.jets+transit}/${cap}).`);
+    }
+    const fuelNeed=amt*2;
+    if(tw.wingFuel+tw.jetFuel<fuelNeed) return alert(`Need ${fuelNeed} fuel (wing or depot) at ${tw.name} to take off.`);
+    const useWing=Math.min(tw.wingFuel,fuelNeed);
+    tw.wingFuel-=useWing; tw.jetFuel-=(fuelNeed-useWing);
+    const keepPerJet=tw.jets>amt?Math.floor(tw.wingFuel/tw.jets):0;
+    const carried=Math.min(tw.wingFuel,keepPerJet*amt);
+    tw.wingFuel=Math.max(0,tw.wingFuel-carried);
+    tw.jets-=amt;
+    const dist=Math.hypot(destObj.x-tw.x,destObj.y-tw.y);
+    const turns=Math.max(1,Math.ceil(dist/25));
+    state.airFlights.push({id:'fl'+(flightIdCounter++),fromName:tw.name,fromX:tw.x,fromY:tw.y,destType,destId,jets:amt,fuelPerJet:Math.floor(carried/amt),arriveTurn:state.turn+turns});
+    addLog(`${tw.name}: ${amt} Fighter Jets took off for ${destObj.name} (${turns}t).`,'gold');
+    renderAll();
+}
+function redirectFlight(flightId){
+    const f=state.airFlights.find(x=>x.id===flightId); if(!f) return;
+    const val=document.getElementById('redir-'+flightId)?.value; if(!val) return;
+    const [destType,destId]=val.split(':');
+    const destObj=destType==='city'?cityById(destId):subTownById(destId); if(!destObj) return;
+    if(destType==='town'){
+        const cap=townAirstripCap(destObj);
+        const transit=state.airFlights.filter(x=>x.id!==f.id&&x.destType==='town'&&x.destId===destObj.id).reduce((s,x)=>s+x.jets,0);
+        if(destObj.jets+transit+f.jets>cap) return alert(`${destObj.name} Airstrip capacity full (${destObj.jets+transit}/${cap}).`);
+    }
+    f.destType=destType; f.destId=destId;
+    const dist=Math.hypot(destObj.x-f.fromX,destObj.y-f.fromY);
+    f.arriveTurn=Math.max(state.turn+1,state.turn+Math.ceil(dist/28));
+    addLog(`Airborne squadron (${f.jets} jets) redirected to ${destObj.name} (arrives Turn ${f.arriveTurn}).`,'gold');
+    renderAll();
+}
+function launchTownAirstrike(townId){
+    const tw=subTownById(townId), city=townParentCity(tw); if(!tw||!city) return;
+    const targetId=document.getElementById('air-atk-target')?.value;
+    const target=state.otherCities.find(c=>c.id===targetId); if(!target) return;
+    const amt=Math.floor(+document.getElementById('air-atk-amt').value||0);
+    if(amt<1||amt>tw.jets) return alert('Invalid jet count.');
+    const needFuel=amt*6;
+    if(tw.wingFuel<needFuel) return alert(`Need ${needFuel} loaded wing fuel (refuel jets first).`);
+    const rel=relationBetween(state.playerAllianceId,target.allianceId);
+    if(rel!=='war'){
+        if(!confirm(`This will declare WAR on [${state.alliances[target.allianceId].ticker}]. Continue?`)) return;
+        declareWarBetween(state.playerAllianceId,target.allianceId);
+    }
+    tw.wingFuel-=needFuel;
+    const bonus=1+(forceBonus(city,'aviation')+townWatchtowerBonus(tw))/100;
+    const power=Math.floor(amt*UNITS.jet.str*bonus);
+    const defBefore=Math.max(1,garrisonStrength(target)+target.defense);
+    const kills=damageGarrison(target,power);
+    const rate=Math.min(.35,.03+.2*defBefore/(power+defBefore));
+    const lost=Math.min(amt,randRound(amt*rate));
+    tw.jets-=lost;
+    tw.wingFuel=Math.min(tw.wingFuel,tw.jets*6);
+    addLog(`Airstrip ${tw.name} strikes ${target.name} with ${amt} Jets for ${power} damage — ${amt-lost}/${amt} returned${lost?` (${lost} lost)`:''}.`,'gold');
+    const kl=Object.entries(kills).map(([k,n])=>n+' '+UNITS[k].name).join(', ');
+    addLog(`${target.name} lost ${kl||'no units'}. Defense: ${Math.floor(target.defense)}/${target.maxDef}.`,'');
+    renderAll();
 }
 
 function setProdTab(tab){ state.prodTab=tab; renderProduction(); }
@@ -817,7 +1260,7 @@ function renderMilitary(){
                 <div style="margin-top:4px;font-size:11px;">${force.units.map(u=>`${UNITS[u].name}: <strong>${city.troops[u].count}</strong>`).join(' &nbsp; ')}</div></div>`;
         }
         html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;"><div><span class="force-badge">[Diplomatic Units]</span></div>
-            <div style="margin-top:4px;font-size:11px;">${['scout','thief','breaker'].map(u=>`${UNITS[u].name}: <strong>${city.troops[u].count}</strong>`).join(' &nbsp; ')}</div></div>`;
+            <div style="margin-top:4px;font-size:11px;">${['spy','thief'].map(u=>`${UNITS[u].name}: <strong>${city.troops[u].count}</strong>`).join(' &nbsp; ')}</div></div>`;
         if(city.trainingQueue.length) html+='<h3 style="margin-top:12px;">In Training</h3>'+city.trainingQueue.map(q=>`<div class="text-muted">${q.amt} ${UNITS[q.unit].name} — ${q.finishTurn-state.turn}t left</div>`).join('');
         box.innerHTML=html;
     }
@@ -862,8 +1305,8 @@ function renderMilitary(){
 function renderDiploPanel(box,city){
     const bOk=hasBuilt(city,'intel_center');
     let html=`<p class="text-muted" style="margin-bottom:8px;">Trained at the Intel Center (needs Special Operations research). Send them by clicking an enemy city on the World Map (turn on "Show Cities").<br>
-        <strong>Scouts</strong> reveal a city's units · <strong>Thieves</strong> steal resources and bring them home · <strong>Breakers</strong> are not functional yet.</p>`;
-    ['scout','thief','breaker'].forEach(key=>{
+        <strong>Spies</strong> reveal a city's units · <strong>Thieves</strong> steal resources and bring them home.</p>`;
+    ['spy','thief'].forEach(key=>{
         const u=UNITS[key], techOk=researched(city,u.tech);
         const cap=getUnitProductionCap(city,key), used=city.troops[key].prod, capColor=used>=cap&&cap>0?'#ef4444':'#22c55e';
         const reqHtml=Object.entries(u.req).map(([i,a])=>`<span style="color:${(city.inventory[i]||0)>=a?'#ddd':'#ef4444'}">${a} ${i}</span>`).join(', ');
@@ -970,7 +1413,7 @@ function renderTrades(){
 function renderResearch(){
     const city=activeCity();
     document.getElementById('research-queue-badge').textContent=`Queue: ${city.researchQueue.length}/2`;
-    const cats=['Overview','Infrastructure','Land Forces','Aviation Forces','Naval Forces','Warhead Forces','Special Forces','Trade','Diplomacy'];
+    const cats=['Overview','Infrastructure','Town Buildings','Land Forces','Aviation Forces','Naval Forces','Warhead Forces','Special Forces','Trade','Diplomacy'];
     document.getElementById('research-tabs-container').innerHTML=cats.map(cat=>{
         const id=cat.replace(/\s+/g,'-').toLowerCase();
         return `<button class="sub-tab ${state.researchSubTab===id?'active':''}" onclick="setResearchSubTab('${id}')">${cat}</button>`;
@@ -999,7 +1442,7 @@ function renderResearchTree(categoryId){
         const dis=isComp||isQ||!reqMet||city.resources.gold<r.cost||city.researchQueue.length>=2;
         html+=`<div class="research-tree-card" style="${isComp?'opacity:.5;':''}"><div style="font-weight:bold;">${r.name}</div>
             <div class="text-muted" style="font-size:10px;margin-bottom:4px;">${r.desc}</div>
-            ${r.reqBuilding?`<div class="${reqMet?'text-green':'text-red'}" style="font-size:10px;">Req: ${BUILDINGS_DATA[r.reqBuilding.building].name} Lv.${r.reqBuilding.level}</div>`:''}
+            ${r.reqBuilding?`<div class="${reqMet?'text-green':'text-red'}" style="font-size:10px;">Req: ${(BUILDINGS_DATA[r.reqBuilding.building]||TOWN_BUILDINGS_DATA[r.reqBuilding.building]).name} Lv.${r.reqBuilding.level}</div>`:''}
             <div class="flex-between" style="margin-top:6px;font-size:11px;"><span class="text-gold">${r.cost}g</span><span class="text-muted">${r.time}t</span></div>
             <button class="btn" style="margin-top:6px;" onclick="startResearch('${key}')" ${dis?'disabled':''}>${isComp?'Done':isQ?'Queued':'Start'}</button></div>`;
     }
@@ -1009,30 +1452,53 @@ function renderResearchTree(categoryId){
 // ============================================================================
 // ALLIANCE TAB
 // ============================================================================
-function setAllianceTab(t){ state.allianceTab=t; renderAlliance(); }
+function canOpenEditAlliance(){ return hasPerm('manage')||hasPerm('kick'); }
+function setAllianceTab(t){
+    if(t==='edit'&&!canOpenEditAlliance()) return alert("You don't have permission to open Edit Alliance.");
+    state.allianceTab=t; renderAlliance();
+}
 function renderAlliance(){
-    // don't wipe the rich-text editor while the user is typing in it
     const ed=document.getElementById('alliance-desc-editor');
     if(ed&&document.activeElement===ed) return;
     const c=document.getElementById('alliance-container'), me=state.alliances[state.playerAllianceId];
-    const canDiplo=hasPerm('diplo'), canManage=hasPerm('manage'), canInvite=hasPerm('invite'), canKick=hasPerm('kick');
-    let content=''; const tab=state.allianceTab;
-    if(tab==='profile'){
-        content=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:8px;"><h3>[${esc(me.ticker)}] ${esc(me.name)}</h3>
-        ${canManage?`<div class="flex-row" style="gap:8px;width:100%;">
-            <label style="flex:1;">Name: <input type="text" id="edit-alli-name" value="${esc(me.name)}" style="width:100%;"></label>
-            <label style="width:80px;">Ticker: <input type="text" id="edit-alli-ticker" value="${esc(me.ticker)}" maxlength="4" style="width:100%;"></label>
-            <label style="width:80px;">Color: <input type="color" id="edit-alli-color" value="${me.color}" style="width:100%;height:24px;"></label></div>
-            <div style="width:100%;margin-top:8px;"><div class="rich-toolbar">
-                <button onclick="formatDoc('bold')"><b>B</b></button><button onclick="formatDoc('italic')"><i>I</i></button>
-                <button onclick="formatDoc('underline')"><u>U</u></button><button onclick="formatDoc('strikeThrough')"><s>S</s></button>
-                <button onclick="formatDoc('insertUnorderedList')">• List</button><button onclick="formatDoc('insertOrderedList')">1. List</button>
-                <button onclick="formatDoc('justifyLeft')">Left</button><button onclick="formatDoc('justifyCenter')">Center</button>
-                <button onclick="toggleSource()">&lt;/&gt; Source</button></div>
-                <div id="alliance-desc-editor" class="rich-editor" contenteditable="true" placeholder="Enter alliance description here...">${me.desc}</div>
-                <textarea id="alliance-desc-source" style="display:none;width:100%;height:150px;font-family:monospace;margin-top:4px;"></textarea></div>
-            <button class="btn success" style="margin-top:8px;" onclick="saveAllianceProfile()">Save Profile</button>`
-        :`<div class="text-muted">${me.desc||'No description.'}</div><div class="warning-box">You do not have permission to edit this alliance's profile.</div>`}</div>`;
+    const canDiplo=hasPerm('diplo'), canManage=hasPerm('manage'), canInvite=hasPerm('invite'), canKick=hasPerm('kick'), canEdit=canOpenEditAlliance();
+    if(state.allianceTab==='edit'&&!canEdit) state.allianceTab='overview';
+    const tab=state.allianceTab;
+    let content='';
+
+    if(tab==='overview'){
+        const members=me.memberRoles||{}, roles=me.roles||[];
+        const myRole=roles.find(r=>r.id===members[state.playerMemberName]);
+        const memberCount=Object.keys(members).length;
+        const totalTowns=state.cities.reduce((s,ct)=>s+(ct.towns?ct.towns.length:0),0);
+        const relRows=Object.keys(state.alliances).filter(id=>id!==state.playerAllianceId).map(id=>{
+            const o=state.alliances[id], r=RELATIONS[relationBetween(state.playerAllianceId,id)];
+            return `<div class="flex-between" style="padding:3px 0;border-bottom:1px solid #2c2c2c;"><span><strong style="color:${o.color};">[${esc(o.ticker)}] ${esc(o.name)}</strong></span><span style="color:${r.color};font-weight:bold;">${r.name}</span></div>`;
+        }).join('');
+        content=`<div class="grid-2">
+            <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;">
+                <h3 style="color:${me.color};">[${esc(me.ticker)}] ${esc(me.name)}</h3>
+                <div class="text-muted">Members: <strong>${memberCount}</strong> | Cities: <strong>${state.cities.length}</strong> | Province Towns: <strong>${totalTowns}</strong></div>
+                <div class="text-muted">Recruitment: <strong class="${me.recruitOpen?'text-green':'text-red'}">${me.recruitOpen?'Open':'Invite Only'}</strong></div>
+                <div style="background:#1a1a1a;border:1px solid #333;padding:8px;width:100%;margin-top:4px;">${me.desc||'<span class="text-muted">No alliance charter set.</span>'}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
+                    <h3>Your Standing</h3>
+                    <div>Member: <strong>${esc(state.playerMemberName)}</strong> — Role: <strong class="text-gold">${myRole?esc(myRole.name):'None'}</strong></div>
+                    <div style="margin-top:4px;">
+                        <span class="perm-badge">Invite: ${canInvite?'Yes':'No'}</span>
+                        <span class="perm-badge">Diplomacy: ${canDiplo?'Yes':'No'}</span>
+                        <span class="perm-badge">Kick: ${canKick?'Yes':'No'}</span>
+                        <span class="perm-badge">Manage: ${canManage?'Yes':'No'}</span>
+                    </div>
+                </div>
+                <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
+                    <h3>Diplomatic Summary</h3>
+                    <div style="width:100%;font-size:12px;">${relRows||'<span class="text-muted">No known alliances.</span>'}</div>
+                </div>
+            </div>
+        </div>`;
     }
     else if(tab==='diplomacy'){
         let html='<h3>Alliance Relations</h3><p class="text-muted" style="margin-bottom:8px;">War is immediate. Other relations require the other side to accept.</p>';
@@ -1065,27 +1531,93 @@ function renderAlliance(){
     }
     else if(tab==='members'){
         const members=me.memberRoles||{}, roles=me.roles||[];
-        let html='<h3>Members & Roles</h3>';
-        html+=canInvite?`<div class="list-item"><input type="text" id="invite-name" placeholder="Member name" style="width:140px;"><select id="invite-role">${roles.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select><button class="btn primary" onclick="inviteMember()">Invite</button></div>`:'<div class="text-muted" style="margin-bottom:8px;">You lack the Invite permission.</div>';
+        let html='<h3>Alliance Members</h3><p class="text-muted" style="margin-bottom:8px;">Roster of current alliance members and their assigned roles.</p>';
+        for(const name in members){
+            const role=roles.find(r=>r.id===members[name]), isMe=name===state.playerMemberName;
+            html+=`<div class="list-item">
+                <div><strong>${esc(name)}</strong>${isMe?' <span class="text-green">(You)</span>':''} — <span class="text-gold">${role?esc(role.name):'?'}</span></div>
+                <div class="text-muted">${role?`Invite:${role.perms.invite?'Y':'N'} · Diplo:${role.perms.diplo?'Y':'N'} · Kick:${role.perms.kick?'Y':'N'} · Manage:${role.perms.manage?'Y':'N'}`:''}</div>
+            </div>`;
+        }
+        content=html;
+    }
+    else if(tab==='recruitment'){
+        const roles=me.roles||[], invites=me.pendingInvites||[];
+        let html='<h3>Alliance Recruitment</h3>';
+        html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;">
+            <div class="flex-between" style="width:100%;">
+                <span>Status: <strong class="${me.recruitOpen?'text-green':'text-red'}">${me.recruitOpen?'Open Recruitment':'Invite Only'}</strong></span>
+                ${canManage?`<button class="btn small" onclick="toggleRecruitOpen()">${me.recruitOpen?'Set Invite Only':'Set Open'}</button>`:''}
+            </div>
+            <div class="text-muted" style="width:100%;">${canManage?`<input type="text" id="recruit-msg-input" value="${esc(me.recruitMsg||'')}" style="width:80%;"> <button class="btn small primary" onclick="saveRecruitMsg()">Save Notice</button>`:esc(me.recruitMsg||'No recruitment notice.')}</div>
+        </div>`;
+        if(canInvite){
+            html+=`<div class="list-item"><div class="flex-row">
+                <input type="text" id="invite-name" placeholder="Player name to invite" style="width:180px;">
+                <select id="invite-role">${roles.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
+                <button class="btn primary" onclick="inviteMember()">Send Invite</button>
+            </div></div>`;
+        } else html+='<div class="warning-box">You lack the Invite permission to send recruitment invites.</div>';
+        if(invites.length){
+            html+='<h3 style="margin-top:10px;">Pending Invitations</h3>';
+            invites.forEach((inv,i)=>{
+                const r=roles.find(x=>x.id===inv.roleId);
+                html+=`<div class="list-item"><div><strong>${esc(inv.name)}</strong> — Starting Role: <span class="text-gold">${r?esc(r.name):'?'}</span></div>
+                    <div class="flex-row">${canInvite?`<button class="btn success small" onclick="acceptInviteSim(${i})">Accept (Join)</button><button class="btn danger small" onclick="cancelInvite(${i})">Revoke</button>`:''}</div></div>`;
+            });
+        }
+        content=html;
+    }
+    else if(tab==='edit'){
+        const members=me.memberRoles||{}, roles=me.roles||[];
+        let html='<h3>Edit Alliance</h3>';
+        if(canManage){
+            html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:8px;margin-bottom:12px;">
+                <strong>Alliance Profile</strong>
+                <div class="flex-row" style="gap:8px;width:100%;">
+                    <label style="flex:1;">Name: <input type="text" id="edit-alli-name" value="${esc(me.name)}" style="width:100%;"></label>
+                    <label style="width:80px;">Ticker: <input type="text" id="edit-alli-ticker" value="${esc(me.ticker)}" maxlength="4" style="width:100%;"></label>
+                    <label style="width:80px;">Color: <input type="color" id="edit-alli-color" value="${me.color}" style="width:100%;height:24px;"></label>
+                </div>
+                <div style="width:100%;"><div class="rich-toolbar">
+                    <button onclick="formatDoc('bold')"><b>B</b></button><button onclick="formatDoc('italic')"><i>I</i></button>
+                    <button onclick="formatDoc('underline')"><u>U</u></button><button onclick="formatDoc('strikeThrough')"><s>S</s></button>
+                    <button onclick="formatDoc('insertUnorderedList')">• List</button><button onclick="formatDoc('insertOrderedList')">1. List</button>
+                    <button onclick="formatDoc('justifyLeft')">Left</button><button onclick="formatDoc('justifyCenter')">Center</button>
+                    <button onclick="toggleSource()">&lt;/&gt; Source</button></div>
+                    <div id="alliance-desc-editor" class="rich-editor" contenteditable="true" placeholder="Enter alliance description here...">${me.desc}</div>
+                    <textarea id="alliance-desc-source" style="display:none;width:100%;height:150px;font-family:monospace;margin-top:4px;"></textarea></div>
+                <button class="btn success" onclick="saveAllianceProfile()">Save Profile</button>
+            </div>`;
+            html+=`<div class="flex-between" style="margin-bottom:6px;"><h3>Role Organizing</h3><button class="btn primary small" onclick="createRole()">+ New Role</button></div>`;
+            roles.forEach((r,idx)=>{ const f=r.id==='r1';
+                html+=`<div class="list-item">
+                    <div><strong>${esc(r.name)}</strong><br><span class="text-muted">Invite:${r.perms.invite?'Y':'N'} · Diplo:${r.perms.diplo?'Y':'N'} · Kick:${r.perms.kick?'Y':'N'} · Manage:${r.perms.manage?'Y':'N'}</span></div>
+                    <div class="flex-row">${f?'<span class="text-gold">Founder</span>':`<button class="btn small" onclick="moveRole(${idx},-1)" ${idx<=1?'disabled':''}>↑</button><button class="btn small" onclick="moveRole(${idx},1)" ${idx>=roles.length-1?'disabled':''}>↓</button><button class="btn small" onclick="editRole('${r.id}')">Edit</button><button class="btn danger small" onclick="deleteRole('${r.id}')">Delete</button>`}</div>
+                </div>`;
+            });
+        }
+        html+='<h3 style="margin-top:12px;">Member Role Assignments &amp; Kicking</h3>';
         for(const name in members){
             const role=roles.find(r=>r.id===members[name]), mine=name===state.playerMemberName;
             html+=`<div class="list-item"><div><strong>${esc(name)}</strong> — <span class="text-gold">${role?esc(role.name):'?'}</span></div><div class="flex-row">
                 ${canManage&&!mine?`<select data-m="${esc(name)}" onchange="changeMemberRole(this.dataset.m,this.value)">${roles.map(r=>`<option value="${r.id}" ${r.id===members[name]?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`:''}
-                ${canKick&&!mine?`<button class="btn danger small" data-m="${esc(name)}" onclick="kickMember(this.dataset.m)">Kick</button>`:''}</div></div>`;
+                ${canKick&&!mine?`<button class="btn danger small" data-m="${esc(name)}" onclick="kickMember(this.dataset.m)">Kick</button>`:''}
+            </div></div>`;
         }
         content=html;
     }
-    else {
-        const roles=me.roles||[];
-        let html='<h3>Roles & Permissions</h3>';
-        html+=canManage?'<button class="btn" style="margin-bottom:10px;" onclick="createRole()">+ New Role</button>':'<div class="text-muted" style="margin-bottom:8px;">You lack the Manage permission.</div>';
-        roles.forEach(r=>{ const f=r.id==='r1';
-            html+=`<div class="list-item"><div><strong>${esc(r.name)}</strong><br><span class="text-muted">Invite:${r.perms.invite?'Y':'N'} Diplo:${r.perms.diplo?'Y':'N'} Kick:${r.perms.kick?'Y':'N'} Manage:${r.perms.manage?'Y':'N'}</span></div>
-            ${canManage&&!f?`<button class="btn" onclick="editRole('${r.id}')">Edit</button>`:f?'<span class="text-gold">Founder</span>':''}</div>`; });
-        content=html;
-    }
-    c.innerHTML=`<div class="sub-tabs">${['profile','diplomacy','members','roles'].map(t=>`<button class="sub-tab ${tab===t?'active':''}" onclick="setAllianceTab('${t}')">${t[0].toUpperCase()+t.slice(1)}${t==='diplomacy'&&state.proposals.incoming.length?' ('+state.proposals.incoming.length+')':''}</button>`).join('')}</div><div>${content}</div>`;
+
+    const tabs=[
+        ['overview','Alliance Overview'],
+        ['diplomacy','Diplomacy'+(state.proposals.incoming.length?' ('+state.proposals.incoming.length+')':'')],
+        ['members','Members'],
+        ['recruitment','Recruitment']
+    ];
+    if(canEdit) tabs.push(['edit','Edit Alliance']);
+    c.innerHTML=`<div class="sub-tabs">${tabs.map(([id,lbl])=>`<button class="sub-tab ${tab===id?'active':''}" onclick="setAllianceTab('${id}')">${lbl}</button>`).join('')}</div><div>${content}</div>`;
 }
+
 function sanitizeHtml(html){
     const t=document.createElement('template'); t.innerHTML=html;
     t.content.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,textarea,button,svg,img').forEach(n=>n.remove());
@@ -1110,6 +1642,8 @@ function saveAllianceProfile(){
     document.activeElement&&document.activeElement.blur();
     addLog('Alliance profile updated.','gold'); renderAll();
 }
+function toggleRecruitOpen(){ if(!hasPerm('manage')) return; const me=state.alliances[state.playerAllianceId]; me.recruitOpen=!me.recruitOpen; renderAll(); }
+function saveRecruitMsg(){ if(!hasPerm('manage')) return; state.alliances[state.playerAllianceId].recruitMsg=document.getElementById('recruit-msg-input').value.trim(); addLog('Updated recruitment notice.','gold'); renderAll(); }
 function cancelProposal(id){ state.proposals.outgoing=state.proposals.outgoing.filter(p=>p.id!==id); addLog('Proposal cancelled.','gold'); renderAll(); }
 function inviteMember(){
     if(!hasPerm('invite')) return alert('No permission.');
@@ -1117,14 +1651,35 @@ function inviteMember(){
     if(!name) return;
     const me=state.alliances[state.playerAllianceId];
     if(me.memberRoles[name]) return alert('Already a member.');
-    me.memberRoles[name]=roleId; addLog(`Invited ${name} to alliance.`,'green'); renderAll();
+    if(me.pendingInvites.some(i=>i.name===name)) return alert('Already invited.');
+    me.pendingInvites.push({name,roleId}); addLog(`Sent alliance invite to ${name}.`,'green'); renderAll();
 }
+function acceptInviteSim(idx){
+    const me=state.alliances[state.playerAllianceId], inv=me.pendingInvites[idx]; if(!inv) return;
+    me.pendingInvites.splice(idx,1); me.memberRoles[inv.name]=inv.roleId;
+    addLog(`${inv.name} accepted the invite and joined the alliance.`,'green'); renderAll();
+}
+function cancelInvite(idx){ state.alliances[state.playerAllianceId].pendingInvites.splice(idx,1); renderAll(); }
 function changeMemberRole(name,roleId){ if(!hasPerm('manage')) return; state.alliances[state.playerAllianceId].memberRoles[name]=roleId; renderAll(); }
 function kickMember(name){ if(!hasPerm('kick')) return alert('No permission.'); delete state.alliances[state.playerAllianceId].memberRoles[name]; addLog(`Kicked ${name}.`,'red'); renderAll(); }
 function createRole(){
     if(!hasPerm('manage')) return;
     const r={id:'r'+(nextRoleId++),name:'New Role',perms:{invite:false,diplo:false,kick:false,manage:false}};
     state.alliances[state.playerAllianceId].roles.push(r); editRole(r.id);
+}
+function moveRole(idx,dir){
+    if(!hasPerm('manage')) return;
+    const roles=state.alliances[state.playerAllianceId].roles, j=idx+dir;
+    if(idx<=0||j<=0||j>=roles.length) return;
+    [roles[idx],roles[j]]=[roles[j],roles[idx]]; renderAll();
+}
+function deleteRole(id){
+    if(!hasPerm('manage')||id==='r1') return;
+    const me=state.alliances[state.playerAllianceId];
+    if(me.roles.length<=2) return alert('Keep at least one non-Founder role.');
+    const fallback=me.roles.find(r=>r.id!==id&&r.id!=='r1')||me.roles[0];
+    for(const m in me.memberRoles) if(me.memberRoles[m]===id) me.memberRoles[m]=fallback.id;
+    me.roles=me.roles.filter(r=>r.id!==id); renderAll();
 }
 function editRole(id){
     editingRoleId=id;
@@ -1206,15 +1761,41 @@ function addLabels(svg,mk,strat){
         const t=mk('text',{x:s.x,y:s.y,'font-size':s.s*(strat?1.4:.7),fill:'#9cc9ff','fill-opacity':.8,'font-style':'italic','letter-spacing':s.s*.25*(strat?1.4:.7),stroke:'#02101f','stroke-width':s.s*.15,'paint-order':'stroke'}); t.textContent=s.n; g.appendChild(t); });
     svg.appendChild(g);
 }
+function riverRibbonPath(pts,wStart,wEnd){
+    const left=[], right=[], n=pts.length-1;
+    if(n<1) return '';
+    for(let i=0;i<=n;i++){
+        const prev=pts[Math.max(0,i-1)], next=pts[Math.min(n,i+1)];
+        let tx=next[0]-prev[0], ty=next[1]-prev[1];
+        const len=Math.hypot(tx,ty)||1; tx/=len; ty/=len;
+        const nx=-ty, ny=tx;
+        const t=i/n, hw=wStart+(wEnd-wStart)*Math.pow(t,1.25);
+        left.push((pts[i][0]+nx*hw).toFixed(2)+','+(pts[i][1]+ny*hw).toFixed(2));
+        right.push((pts[i][0]-nx*hw).toFixed(2)+','+(pts[i][1]-ny*hw).toFixed(2));
+    }
+    return 'M'+left.join(' L')+' L'+right.reverse().join(' L')+' Z';
+}
+function appendRivers(svg,mk,strat){
+    const chaikin=(p,n)=>{ for(let k=0;k<n;k++){ const o=[p[0]]; for(let i=0;i<p.length-1;i++){ const a=p[i],b=p[i+1]; o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]); } o.push(p[p.length-1]); p=o; } return p; };
+    RIVERS.forEach(rv=>{
+        let raw=rv.cells.map(([x,y])=>{ const [px,py]=cellToPx(x,y); return [px+CELL/2,py+CELL/2]; });
+        if(rv.seaMouth){
+            const [sx,sy]=cellToPx(rv.seaMouth[0],rv.seaMouth[1]);
+            raw.push([(raw[raw.length-1][0]+sx+CELL/2)/2,(raw[raw.length-1][1]+sy+CELL/2)/2]);
+        }
+        let pts=chaikin(raw,2);
+        pts=pts.filter((p,i)=>i===0||Math.hypot(p[0]-pts[i-1][0],p[1]-pts[i-1][1])>0.4);
+        const d=riverRibbonPath(pts,strat?0.4:0.45,rv.tributary?(strat?1.15:1.45):(strat?1.6:2.2));
+        if(!d) return;
+        svg.appendChild(mk('path',{d,fill:'#14436f',stroke:'#5da2e0','stroke-width':strat?.4:.55,'stroke-opacity':.7,'stroke-linejoin':'round'}));
+    });
+}
 function buildStratSvg(){
     const NS='http://www.w3.org/2000/svg', svg=document.createElementNS(NS,'svg');
     svg.setAttribute('viewBox',`0 0 ${REF_W} ${REF_H}`); svg.setAttribute('width',REF_W); svg.setAttribute('height',REF_H);
     const mk=(tag,attrs)=>{ const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); return e; };
     buildScene(svg,mk,true);
-    RIVERS.forEach(rv=>{
-        const pts=rv.cells.map(([x,y])=>{ const [px,py]=cellToPx(x,y); return (px+CELL/2)+','+(py+CELL/2); }).join(' ');
-        [['#3b6ea5',3.4],['#0a1d3a',2]].forEach(([c,w])=>svg.appendChild(mk('polyline',{points:pts,fill:'none',stroke:c,'stroke-width':w,'stroke-linecap':'round','stroke-linejoin':'round','vector-effect':'non-scaling-stroke'})));
-    });
+    appendRivers(svg,mk,true);
     addLabels(svg,mk,true); return svg;
 }
 function buildAreaSvg(){
@@ -1225,28 +1806,8 @@ function buildAreaSvg(){
     const defs=mk('defs',{}), pat=mk('pattern',{id:'gridp',x:GRID_OX,y:0,width:CELL,height:CELL,patternUnits:'userSpaceOnUse'});
     pat.appendChild(mk('path',{d:`M${CELL} 0 L0 0 L0 ${CELL}`,fill:'none',stroke:'#fff','stroke-opacity':.18,'stroke-width':.12}));
     defs.appendChild(pat); svg.appendChild(defs);
-    const poly=(pts,a)=>mk('polygon',Object.assign({points:ptsStr(pts),'stroke-linejoin':'round','vector-effect':'non-scaling-stroke'},a));
     buildScene(svg,mk,false);
-    // Rivers: smoothed curves, narrow at the source and wider at the mouth,
-    // same dark-navy as the sea with the same blue shoreline as the coast.
-    const chaikin=(p,n)=>{ for(let k=0;k<n;k++){ const o=[p[0]]; for(let i=0;i<p.length-1;i++){ const a=p[i],b=p[i+1]; o.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25],[a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]); } o.push(p[p.length-1]); p=o; } return p; };
-    RIVERS.forEach(rv=>{
-        let pts=rv.cells.map(([x,y])=>{ const [px,py]=cellToPx(x,y); return [px+CELL/2,py+CELL/2]; });
-        const [lx,ly]=rv.cells[rv.cells.length-1];
-        for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-            if(terrainAt(lx+dx,ly+dy)==='sea'){ const [sx,sy]=cellToPx(lx+dx,ly+dy); pts.push([(pts[pts.length-1][0]+sx+CELL/2)/2,(pts[pts.length-1][1]+sy+CELL/2)/2]); break; }
-        }
-        pts=chaikin(pts,2);
-        const n=pts.length-1;
-        [[1.6,'#3b6ea5'],[0,'#0a1d3a']].forEach(([extra,col])=>{
-            const g=mk('g',{stroke:col,fill:'none','stroke-linecap':'round'});
-            for(let i=0;i<n;i++){
-                const t=i/Math.max(1,n-1);
-                g.appendChild(mk('line',{x1:pts[i][0],y1:pts[i][1],x2:pts[i+1][0],y2:pts[i+1][1],'stroke-width':CELL*(.25+.5*t)+extra}));
-            }
-            svg.appendChild(g);
-        });
-    });
+    appendRivers(svg,mk,false);
     addLabels(svg,mk,false);
     svg.appendChild(mk('rect',{class:'grid-rect',x:0,y:0,width:REF_W,height:REF_H,fill:'url(#gridp)',opacity:0,'pointer-events':'none'}));
     const [ox,oy]=cellToPx(0,0);
@@ -1289,13 +1850,16 @@ function renderMap(){
     const all=allCities();
 
     if(state.mapTab==='strategic'){
-        // overview only: tap anywhere to jump into the Area Map at that spot
         map.className='map-container strategic-mode';
         hint.textContent='Strategical map. Tap anywhere to open the Area Map at that spot, then zoom in and out.';
         document.getElementById('map-coords').textContent='Square: -';
         const wrap=document.createElement('div'); wrap.className='strat-wrap'; wrap.style.cursor='pointer';
         wrap.appendChild(buildStratSvg());
-        all.forEach(c=>{ const p=cellPct(c.x,c.y); const d=document.createElement('div'); d.className='strat-dot'; d.style.left=(p.l+p.w/2)+'%'; d.style.top=(p.t+p.h/2)+'%'; d.style.background=cityColor(c); wrap.appendChild(d); });
+        if(state.showDots) all.forEach(c=>{
+            const p=cellPct(c.x,c.y), d=document.createElement('div');
+            d.className='strat-dot'; d.style.left=(p.l+p.w/2)+'%'; d.style.top=(p.t+p.h/2)+'%'; d.style.background=cityColor(c);
+            wrap.appendChild(d);
+        });
         wrap.onclick=e=>{
             const r=wrap.getBoundingClientRect();
             const c=pxToCell((e.clientX-r.left)/r.width*REF_W,(e.clientY-r.top)/r.height*REF_H); if(!c) return;
@@ -1323,6 +1887,14 @@ function renderMap(){
         if(c.isPlayer) el.style.outline='calc(1.5px*var(--inv,1)) solid #fde047';
         const lbl=document.createElement('div'); lbl.className='city-label'; lbl.textContent=c.name; el.appendChild(lbl);
         inner.appendChild(el);
+        (c.towns||[]).forEach(tw=>{
+            const tp=cellPct(tw.x,tw.y), te=document.createElement('div'); te.className='town-cell';
+            te.style.left=(tp.l+tp.w*0.18)+'%'; te.style.top=(tp.t+tp.h*0.18)+'%';
+            te.style.width=(tp.w*0.64)+'%'; te.style.height=(tp.h*0.64)+'%';
+            te.style.background=cityColor(c);
+            const tl=document.createElement('div'); tl.className='town-label'; tl.textContent=tw.name+(tw.jets?` ✈️${tw.jets}`:'');
+            te.appendChild(tl); inner.appendChild(te);
+        });
     });
     map.appendChild(inner);
     initAreaView(); clampPan(); applyMapTransform();
@@ -1349,10 +1921,10 @@ function hoverCell(e){
     if(!c){ if(hl) hl.style.display='none'; out.textContent='Square: -'; panState.lastKey=''; return; }
     const key=c.x+','+c.y; if(key===panState.lastKey) return; panState.lastKey=key;
     if(hl){ const p=cellPct(c.x,c.y); hl.style.display='block'; hl.style.left=p.l+'%'; hl.style.top=p.t+'%'; hl.style.width=p.w+'%'; hl.style.height=p.h+'%'; }
-    const t=terrainAt(c.x,c.y), rg=regionAt(c.x,c.y), city=cityAt(c.x,c.y);
-    const to=territoryOwner(c.x,c.y);
-    out.innerHTML=esc(`Square (${c.x}, ${c.y}) - ${{land:'Land',river:'River',sea:'Sea',void:'-'}[t]}${rg&&rg.name?' - '+rg.name:''}${city?' - City: '+city.name:''}`)
-        +(to?`<br><span style="color:${cityColor(to)};">Belongs to ${esc(to.name)} [${esc(state.alliances[to.allianceId].ticker)}] (land, air &amp; water within ${TERR_R} squares)</span>`:'');
+    const t=terrainAt(c.x,c.y), rg=regionAt(c.x,c.y), city=cityAt(c.x,c.y), st=subTownAt(c.x,c.y);
+    const to=provinceOwner(c.x,c.y);
+    out.innerHTML=esc(`Square (${c.x}, ${c.y}) - ${{land:'Land',river:'River',sea:'Sea',void:'-'}[t]}${rg&&rg.name?' - '+rg.name:''}${city?' - City: '+city.name:st?' - Town: '+st.name:''}`)
+        +(to?`<br><span style="color:${cityColor(to)};">${esc(provinceName(to))} [${esc(state.alliances[to.allianceId].ticker)}] (7x7 Province)</span>`:'');
 }
 mapContainer.addEventListener('pointerdown',e=>{
     if(state.mapTab!=='area'||e.button!==0) return;
@@ -1389,19 +1961,24 @@ window.addEventListener('resize',()=>{ if(state.mapTab==='area'&&document.getEle
 // ---- square menu ----
 function openCellMenu(x,y){
     const c=cityAt(x,y); if(c) return openTownMenu(c.id);
-    const t=terrainAt(x,y), rg=regionAt(x,y), me=activeCity();
+    const st=subTownAt(x,y); if(st) return openSubTownMenu(st.id);
+    const t=terrainAt(x,y), rg=regionAt(x,y), me=activeCity(), po=provinceOwner(x,y);
     const d=Math.round(Math.hypot(x-me.x,y-me.y)), wd=waterDist(x,y), cost=1000*state.cities.length;
     document.getElementById('town-menu-title').textContent=`Square (${x}, ${y})`;
     const tl={land:'Land',river:'River',sea:'Sea',void:'Outside the map'}[t];
     let h=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;">
         <span>Terrain: <strong>${tl}</strong>${t==='river'?' - naval units can sail here':t==='sea'?' - open water':''}</span>
         <span>Region: ${rg?esc(rg.name||'Unnamed region'):'-'}</span>
-        <span>Territory: ${(()=>{const o=territoryOwner(x,y);return o?'Belongs to '+esc(o.name)+' ['+esc(state.alliances[o.allianceId].ticker)+']':'Unclaimed';})()}</span>
+        <span>Province: ${po?esc(provinceName(po))+' ['+esc(state.alliances[po.allianceId].ticker)+']':'Unclaimed'}</span>
         <span>${t==='land'?`Nearest water: ${wd} square${wd===1?'':'s'} · `:''}${d} squares from ${esc(me.name)}</span></div>`;
+    if(po&&po.isPlayer&&t==='land'){
+        const full=(po.towns||[]).length>=MAX_PROVINCE_TOWNS;
+        h+=menuItem('🏘️','Establish Town in '+esc(provinceName(po)),full?`Max ${MAX_PROVINCE_TOWNS} towns in province`:'Cost: 400g, 100 wood (7 town plots)',full?'':`cellAct('town',${x},${y},'${po.id}')`);
+    }
     let why='';
     if(t==='river'||t==='sea') why='Cities cannot be built on water';
     else if(t==='void') why='Outside the map';
-    else if(territoryOwner(x,y)) why=esc('Inside '+territoryOwner(x,y).name+"'s territory");
+    else if(po) why=esc('Inside '+provinceName(po));
     else if(me.resources.gold<cost) why=`Needs ${cost} gold in ${esc(me.name)}`;
     h+=menuItem('🏙️','Found a city here',why||`Cost ${cost}g, paid by ${esc(me.name)}`,why?'':`cellAct('found',${x},${y})`);
     h+=menuItem('🎯','Center on this square','Move the view here',`cellAct('center',${x},${y})`);
@@ -1409,8 +1986,22 @@ function openCellMenu(x,y){
     document.getElementById('town-menu-body').innerHTML=h;
     document.getElementById('town-menu-modal').classList.add('active');
 }
-function cellAct(a,x,y){
+function openSubTownMenu(townId){
+    const tw=subTownById(townId), parent=tw&&townParentCity(tw); if(!tw||!parent) return;
+    document.getElementById('town-menu-title').textContent=`${tw.name} (${provinceName(parent)})`;
+    let h=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;">
+        <span>Square (${tw.x}, ${tw.y}) · Parent City: <strong>${esc(parent.name)}</strong></span>
+        <span>Town Plots: ${tw.plots.filter(p=>p).length}/7${townAirstripCap(tw)?` · Airstrip: ${tw.jets}/${townAirstripCap(tw)} jets`:''}</span></div>`;
+    if(parent.isPlayer){
+        h+=menuItem('🏘️','Manage Town & Airstrip','Open its 7 plots and airstrip controls in Cities tab',`closeModal('town-menu-modal');state.activeCityIndex=state.cities.findIndex(c=>c.id==='${parent.id}');state.activeTownId='${tw.id}';showView('view-cities');renderAll();`);
+        h+=menuItem('✏️','Rename Town','Change this town name',`closeModal('town-menu-modal');renameSubTown('${tw.id}');`);
+    }
+    document.getElementById('town-menu-body').innerHTML=h;
+    document.getElementById('town-menu-modal').classList.add('active');
+}
+function cellAct(a,x,y,cid){
     closeModal('town-menu-modal');
+    if(a==='town'){ const idx=state.cities.findIndex(c=>c.id===cid); if(idx>=0) state.activeCityIndex=idx; return establishProvinceTown(x,y); }
     if(a==='found') return foundCityAt(x,y);
     centerOnCell(x,y,a==='zoom'?mapLimits().minZ*60:undefined);
 }
@@ -1466,11 +2057,10 @@ function openTownMenu(id){
             <label style="margin-top:4px;">Acting from: <select onchange="state.activeCityIndex=+this.value;state.lastReport=null;renderAll();openTownMenu('${id}')">${state.cities.map((c,i)=>`<option value="${i}" ${i===state.activeCityIndex?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div>`;
         h+=!ri.attackable?menuItem('🛡️','Protected by '+ri.name,'Cannot attack. Change relation in Alliance tab first.',''):menuItem('⚔️','Launch attack','Open attack panel with this target',`menuAct('attack','${id}')`);
         h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><strong>Diplomatic units in ${esc(me.name)}</strong>
-            <span>Scouts ${tr.scout.count} · Thieves ${tr.thief.count} · Breakers ${tr.breaker.count}</span>
+            <span>Spies ${tr.spy.count} · Thieves ${tr.thief.count}</span>
             <label>Send: <input type="number" id="dm-amt" value="1" min="1" style="width:55px;"> units</label></div>`;
-        h+=menuItem('🔍','Scout mission','Success reveals every unit in that city',`dipMission('scout','${id}')`);
+        h+=menuItem('🕵️','Spy mission','Success reveals every unit in that city',`dipMission('spy','${id}')`);
         h+=menuItem('🗝️','Thief mission','Success steals resources and brings them home',`dipMission('thief','${id}')`);
-        h+=menuItem('💥','Breaker mission','Not implemented yet',`dipMission('breaker','${id}')`);
         if(state.lastReport&&state.lastReport.id===id) h=state.lastReport.html+h;
     }
     document.getElementById('town-menu-body').innerHTML=h;
@@ -1488,11 +2078,10 @@ function menuAct(a,id){
     renderAll();
 }
 
-// ---- Diplomatic missions (scout / thief / breaker) ----
+// ---- Diplomatic missions (spy / thief) ----
 function dipMission(type,id){
     const me=activeCity(), t=state.otherCities.find(c=>c.id===id); if(!t) return;
-    const unit=UNITS[type];
-    if(type==='breaker') return alert('Breaker missions are not implemented yet.');
+    const unit=UNITS[type]; if(!unit) return;
     const n=Math.floor(+document.getElementById('dm-amt').value||0);
     if(n<1) return alert('Enter how many units to send.');
     if(n>me.troops[type].count) return alert(`You only have ${me.troops[type].count} ${unit.name} in ${me.name}.`);
@@ -1504,18 +2093,19 @@ function dipMission(type,id){
             declareWarBetween(state.playerAllianceId,t.allianceId);
         }
     }
-    const guards=t.troops.special.count;
-    const chance=Math.max(.1,Math.min(.95,(type==='scout'?.6:.45)+.08*(n-1)-.01*guards));
+    const wtGuard=(t.towns||[]).reduce((s,tw)=>s+townWatchtowerBonus(tw)/5,0);
+    const guards=t.troops.special.count+wtGuard;
+    const chance=Math.max(.1,Math.min(.95,(type==='spy'?.6:.45)+.08*(n-1)-.01*guards));
     const ok=Math.random()<chance, pct=Math.round(chance*100);
     let html='';
     if(!ok){
         me.troops[type].count-=n;
         addLog(`${me.name}: ${n} ${unit.name} were caught in ${t.name} and lost.`,'red');
         html=`<div class="warning-box"><strong>${unit.name} mission FAILED</strong> (${pct}% chance). All ${n} sent units were caught.</div>`;
-    } else if(type==='scout'){
+    } else if(type==='spy'){
         const rows=Object.entries(t.troops).filter(([k,v])=>v.count>0).map(([k,v])=>`${UNITS[k].name}: <strong>${v.count}</strong>`);
-        addLog(`${me.name}: scouts reported on ${t.name}.`,'green');
-        html=`<div class="report-box"><strong>Scout report — ${esc(t.name)}</strong> (${pct}% chance, scouts returned)<br>Defense: ${Math.floor(t.defense)}/${t.maxDef}<br>${rows.length?rows.join('<br>'):'No units stationed.'}</div>`;
+        addLog(`${me.name}: spies reported on ${t.name}.`,'green');
+        html=`<div class="report-box"><strong>Spy report — ${esc(t.name)}</strong> (${pct}% chance, spies returned)<br>Defense: ${Math.floor(t.defense)}/${t.maxDef}<br>${rows.length?rows.join('<br>'):'No units stationed.'}</div>`;
     } else {
         const frac=Math.min(.5,.04*n), loot=[];
         for(const r in t.resources){
@@ -1766,26 +2356,26 @@ function ruinCity(t,from,op){
     const old=state.alliances[t.allianceId]; if(old) old.members=old.members.filter(m=>m!==t.id);
     const loot=[]; for(const r in t.resources){ const take=Math.floor(t.resources[r]*.25); if(take>0){ from.resources[r]+=take; loot.push(take+' '+r); } }
     returnUnits(op,from);
-    addLog(`${t.name} has been RUINED. Every building is destroyed and the city is gone. Salvage sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'red');
+    addLog(`${t.name} has been RUINED. Every building is destroyed and the province towns are gone. Salvage sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'red');
 }
 function captureCity(t,from){
     state.otherCities=state.otherCities.filter(c=>c.id!==t.id);
     const old=state.alliances[t.allianceId]; old.members=old.members.filter(m=>m!==t.id);
-    // plunder: 40% of the stores go to the attacking city, 20% stay in the city, the rest is destroyed
     const loot=[];
     for(const r in t.resources){ const take=Math.floor(t.resources[r]*.4); from.resources[r]+=take; t.resources[r]=Math.floor(t.resources[r]*.2); if(take>0) loot.push(take+' '+r); }
     for(const k in t.inventory) t.inventory[k]=0;
     for(const k in t.troops) t.troops[k]={count:0,prod:0};
-    t.isPlayer=true; t.allianceId=state.playerAllianceId; t.maxDef=500; t.defense=250;
+    t.isPlayer=true; t.allianceId=state.playerAllianceId; t.maxDef=500+townBuildingLevelSum(t,'outpost')*120; t.defense=250;
     state.cities.push(t); state.alliances[state.playerAllianceId].members.push(t.id);
     if(state.noUpkeep) applyCheat(t);
-    addLog(`${t.name} has been CAPTURED! Plunder sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'green');
+    addLog(`${t.name} & ${provinceName(t)} CAPTURED! Plunder sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'green');
 }
 
 // ---- Turn processing ----
 function endTurn(){
     state.turn++;
     state.cities.forEach(c=>{
+        c.maxDef=500+townBuildingLevelSum(c,'outpost')*120;
         const p=townProduction(c), up=townUpkeep(c);
         ['oil','iron','coal','bauxite','silica','wood'].forEach(r=>c.resources[r]+=p[r]);
         c.resources.gold+=p.gold-up.final;
@@ -1798,6 +2388,15 @@ function endTurn(){
             if(q.finishTurn>state.turn) return true;
             if(c.plots[q.plotIndex]) c.plots[q.plotIndex].level=q.level;
             addLog(`${c.name}: ${BUILDINGS_DATA[q.type].name} Lv.${q.level} completed.`,'green'); return false;
+        });
+        (c.towns||[]).forEach(tw=>{
+            tw.constructionQueue=tw.constructionQueue.filter(q=>{
+                if(q.finishTurn>state.turn) return true;
+                if(tw.plots[q.plotIndex]) tw.plots[q.plotIndex].level=q.level;
+                addLog(`${tw.name} (${provinceName(c)}): ${TOWN_BUILDINGS_DATA[q.type].name} Lv.${q.level} completed.`,'green'); return false;
+            });
+            const fuelProd=tw.plots.reduce((s,pl)=>s+(pl&&pl.type==='fuel_depot'&&pl.level>0?pl.level*5:0),0);
+            if(fuelProd) tw.jetFuel+=fuelProd;
         });
         c.researchQueue=c.researchQueue.filter(q=>{
             if(q.finishTurn>state.turn) return true;
@@ -1813,6 +2412,18 @@ function endTurn(){
             c.troops[q.unit].count+=q.amt; addLog(`${c.name}: ${q.amt} ${UNITS[q.unit].name} ready.`,'green'); return false;
         });
         for(const k in c.troops) c.troops[k].prod=0;
+    });
+    state.airFlights=state.airFlights.filter(f=>{
+        if(f.arriveTurn>state.turn) return true;
+        if(f.destType==='city'){
+            const c=cityById(f.destId)||state.cities[0];
+            if(c){ c.troops.jet.count+=f.jets; c.inventory.jet_fuel=(c.inventory.jet_fuel||0)+f.jets*f.fuelPerJet; addLog(`${f.jets} Fighter Jets landed back at ${c.name}.`,'green'); }
+        } else {
+            const tw=subTownById(f.destId);
+            if(tw){ tw.jets+=f.jets; tw.wingFuel+=f.jets*f.fuelPerJet; addLog(`${f.jets} Fighter Jets landed at ${tw.name} Airstrip.`,'green'); }
+            else if(state.cities[0]){ state.cities[0].troops.jet.count+=f.jets; }
+        }
+        return false;
     });
     state.occupations=state.occupations.filter(o=>{
         const tc=state.otherCities.find(c=>c.id===o.targetId);
