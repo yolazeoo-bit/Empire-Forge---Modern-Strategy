@@ -137,6 +137,8 @@ function applySave(s){
   Object.assign(state,s);
   state.mapView={zoom:1,panX:0,panY:0,initialized:false};
   state.activeCityIndex=Math.min(state.activeCityIndex||0,state.cities.length-1);
+  [...state.cities,...state.otherCities].forEach(c=>{ while(c.plots.length<30) c.plots.push(null); });
+  state.occupations=state.occupations||[];
   state.lastReport=null;
 }
 async function begin(u,isNew){
