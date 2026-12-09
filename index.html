@@ -629,7 +629,7 @@ function spawnProvinceTowns(city,count){
 function makeTown(id,name,x,y,isPlayer,allianceId,foundedAt){
     const cmd=()=>({name:'Unnamed'});
     const troops={}; Object.keys(UNITS).forEach(k=>troops[k]={count:0,prod:0});
-    const hasState=typeof state!=='undefined'&&state&&state.cities;
+    let hasState=false; try{ hasState=!!(state&&state.cities); }catch(e){}
     const c={
         id,name,x,y,isPlayer,allianceId, isCoastal:isCoastalCell(x,y), taxRate:30,
         foundedAt:foundedAt||(hasState?Date.now():(++startCityOrder)),
@@ -649,6 +649,7 @@ function mkStart(id,name,px,py,isPlayer,al){
     const c0=pxToCell(px,py)||{x:0,y:0}, c=findValidCell(c0.x,c0.y,START_TAKEN);
     START_TAKEN.add(c.x+','+c.y); return makeTown(id,name,c.x,c.y,isPlayer,al);
 }
+let nextRoleId=4, editingRoleId=null, proposalIdCounter=1;
 const state = {
     turn:1, activeCityIndex:0, activeTownId:null, playerAllianceId:'you', playerMemberName:'You', playerRoles:['r1'],
     alliances:{
@@ -684,7 +685,6 @@ function getAlliance(aid){ return state.alliances[aid]||{id:aid||'ind',name:'Ind
     du.troops.soldier.count=60; du.troops.special.count=1;
 })();
 
-let nextRoleId=4, editingRoleId=null, proposalIdCounter=1;
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function activeCity(){ return state.cities[state.activeCityIndex]; }
