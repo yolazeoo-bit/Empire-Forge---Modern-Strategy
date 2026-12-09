@@ -147,7 +147,7 @@ function buildTroopsObj(sum){ const o={}; Object.keys(UNITS).forEach(k=>o[k]={co
 function buildResourcesObj(sum){ const b={gold:15000,oil:1000,iron:1000,coal:1000,bauxite:500,silica:500,wood:2000}; if(sum) for(const r in b) if(sum[r]!==undefined) b[r]=Math.max(0,Math.floor(sum[r])); return b; }
 function cityToWorldRow(c){
   const ts={}; for(const k in c.troops) ts[k]=c.troops[k].count||0;
-  return { id:c.id, user_id:user.id, owner_name:playerId, alliance_id:state.playerAllianceId, name:c.name, x:c.x, y:c.y,
+  return { id:c.id, user_id:user.id, owner_name:playerId, alliance_id:state.playerAllianceId||null, name:c.name, x:c.x, y:c.y,
     is_capital:!!c.isCapital, is_coastal:!!c.isCoastal, defense:Math.max(0,Math.floor(c.defense||0)), max_def:Math.max(100,Math.floor(c.maxDef||500)),
     founded_at:Math.floor(c.foundedAt||Date.now()), towns:(c.towns||[]).map(t=>({id:t.id,cityId:c.id,name:t.name,x:t.x,y:t.y,est:t.est||Date.now(),plots:t.plots,constructionQueue:t.constructionQueue||[],jets:t.jets||0,jetFuel:t.jetFuel||0,wingFuel:t.wingFuel||0})),
     troops_summary:ts, resources_summary:c.resources, destroyed:false, updated_at:new Date().toISOString() };
@@ -160,15 +160,15 @@ async function publishMyWorld(){
   if(!user||!loaded) return;
   const rows=state.cities.map(cityToWorldRow);
   if(rows.length) await sb.from('world_cities').upsert(rows,{onConflict:'id'});
-  const al=state.alliances[state.playerAllianceId];
+  const al=state.playerAllianceId?state.alliances[state.playerAllianceId]:null;
   if(al&&al.isPlayer&&(!al.ownerUserId||al.ownerUserId===user.id)){ al.ownerUserId=user.id; await sb.from('world_alliances').upsert(allianceToWorldRow(al),{onConflict:'id'}); }
 }
 function ensureRefugeeCapital(existing){
   if(state.cities.length>0) return;
   const pos=pickMultiplayerSpawn(existing||[]);
-  const cap=makeTown('wc_'+user.id.slice(0,8)+'_'+Date.now().toString(36),playerId+' Capital',pos.x,pos.y,true,state.playerAllianceId,Date.now());
+  const cap=makeTown('wc_'+user.id.slice(0,8)+'_'+Date.now().toString(36),playerId+' Capital',pos.x,pos.y,true,state.playerAllianceId||null,Date.now());
   cap.isCapital=true; cap.maxDef=cap.defense=500; state.cities.push(cap);
-  const al=state.alliances[state.playerAllianceId]; if(al&&!al.members.includes(cap.id)) al.members.push(cap.id);
+  const al=state.playerAllianceId?state.alliances[state.playerAllianceId]:null; if(al&&!al.members.includes(cap.id)) al.members.push(cap.id);
   addLog(`All cities lost — established new capital "${cap.name}" at (${cap.x}, ${cap.y}).`,'gold');
 }
 
@@ -204,12 +204,16 @@ async function processWorldEvents(){
     } else if(ev.kind==='respond_proposal'){
       state.proposals.outgoing=state.proposals.outgoing.filter(x=>x.id!==p.id);
       if(p.accepted){
-        if(state.alliances[p.from]) state.alliances[p.from].diplomacy[p.target_id]=p.rel;
-        if(state.alliances[state.playerAllianceId]) state.alliances[state.playerAllianceId].diplomacy[p.from]=p.rel;
+        const other=p.target_id||p.from;
+        if(state.alliances[state.playerAllianceId]&&other) state.alliances[state.playerAllianceId].diplomacy[other]=p.rel;
+        if(state.alliances[other]) state.alliances[other].diplomacy[state.playerAllianceId]=p.rel;
         addLog(`🤝 ${ev.actor_name} accepted ${RELATIONS[p.rel]?.name||p.rel}.`,'green');
       } else addLog(`❌ ${ev.actor_name} rejected ${RELATIONS[p.rel]?.name||p.rel}.`,'red');
-    } else if(ev.kind==='diplomacy_update'&&p.rel==='war'){
-      addLog(`🔥 ${ev.actor_name} declared WAR on your alliance!`,'red');
+    } else if(ev.kind==='diplomacy_update'){
+      if(p.from&&state.alliances[state.playerAllianceId]) state.alliances[state.playerAllianceId].diplomacy[p.from]=p.rel;
+      if(p.from&&state.alliances[p.from]) state.alliances[p.from].diplomacy[state.playerAllianceId]=p.rel;
+      if(p.rel==='war') addLog(`🔥 ${ev.actor_name} declared WAR on your alliance!`,'red');
+      else addLog(`📜 ${ev.actor_name} updated diplomacy to ${RELATIONS[p.rel]?.name||p.rel}.`,'gold');
     } else if(ev.kind==='alliance_invite'){
       state.incomingAllianceInvites=state.incomingAllianceInvites||[];
       if(!state.incomingAllianceInvites.some(i=>i.allianceId===p.allianceId)){
@@ -217,8 +221,8 @@ async function processWorldEvents(){
         addLog(`📩 ${ev.actor_name} invited you to [${p.ticker}] ${p.allianceName}.`,'green');
       }
     } else if(ev.kind==='alliance_kick'&&state.playerAllianceId===p.allianceId){
-      await window.MP.leaveToNewAlliance();
-      addLog(`You were removed from ${p.allianceName}.`,'red');
+      await window.MP.leaveAlliance(true);
+      addLog(`You were removed from ${p.allianceName}. You are now independent.`,'red');
     }
   }
   await sb.from('world_events').update({processed:true}).in('id',doneIds);
@@ -235,9 +239,14 @@ async function syncWorldFromSupabase(redraw){
   const [{data:alRows},{data:cityRows}]=await Promise.all([sb.from('world_alliances').select('*'), sb.from('world_cities').select('*').eq('destroyed',false)]);
   const playerIds=new Set();
   if(alRows){
+    const serverIds=new Set(alRows.map(a=>a.id));
+    if(state.playerAllianceId&&state.playerAllianceId!=='you'&&!serverIds.has(state.playerAllianceId)&&state.alliances[state.playerAllianceId]?.isPlayer){
+      delete state.alliances[state.playerAllianceId];
+      state.playerAllianceId=null; state.playerRoles=[]; state.cities.forEach(c=>c.allianceId=null);
+    }
     alRows.forEach(a=>{
       const ex=state.alliances[a.id], mem=(cityRows||[]).filter(c=>c.alliance_id===a.id).map(c=>c.id);
-      if(a.id===state.playerAllianceId){
+      if(state.playerAllianceId&&a.id===state.playerAllianceId){
         const mr=a.member_roles||{}; if(mr[playerId]) state.playerRoles=[mr[playerId]];
         state.alliances[a.id]=Object.assign(ex||{},{id:a.id,ownerUserId:a.owner_user_id,name:a.name,ticker:a.ticker,color:a.color,isPlayer:true,desc:a.desc_html||'',recruitOpen:a.recruit_open,recruitMsg:a.recruit_msg||'',roles:a.roles?.length?a.roles:(ex?.roles||[]),memberRoles:mr,pendingInvites:a.pending_invites||[],diplomacy:Object.assign({},ex?.diplomacy||{},a.diplomacy||{}),members:mem.length?mem:(ex?.members||[])});
       } else {
@@ -250,8 +259,8 @@ async function syncWorldFromSupabase(redraw){
     cityRows.forEach(r=>{
       playerIds.add(r.owner_name);
       if(r.user_id===user.id) return;
-      if(!state.alliances[r.alliance_id]) state.alliances[r.alliance_id]={id:r.alliance_id,name:r.owner_name+"'s Realm",ticker:r.owner_name.slice(0,4).toUpperCase(),color:colorForUser(r.user_id),isPlayer:true,remote:true,desc:'',diplomacy:{},members:[],roles:[],memberRoles:{}};
-      remote.push({id:r.id,name:r.name,x:r.x,y:r.y,isPlayer:false,remote:true,isRemotePlayer:true,remoteUserId:r.user_id,ownerName:r.owner_name,allianceId:r.alliance_id,isCapital:!!r.is_capital,isCoastal:!!r.is_coastal,defense:Number(r.defense),maxDef:Number(r.max_def),foundedAt:Number(r.founded_at),towns:Array.isArray(r.towns)?r.towns:[],troops:buildTroopsObj(r.troops_summary),resources:buildResourcesObj(r.resources_summary),taxRate:30,inventory:{},plots:Array(30).fill(null),commanders:{},research:{},researchQueue:[],constructionQueue:[],productionQueue:[],trainingQueue:[]});
+      if(r.alliance_id&&!state.alliances[r.alliance_id]) state.alliances[r.alliance_id]={id:r.alliance_id,name:r.owner_name+"'s Alliance",ticker:r.owner_name.slice(0,4).toUpperCase(),color:colorForUser(r.user_id),isPlayer:true,remote:true,desc:'',diplomacy:{},members:[],roles:[],memberRoles:{}};
+      remote.push({id:r.id,name:r.name,x:r.x,y:r.y,isPlayer:false,remote:true,isRemotePlayer:true,remoteUserId:r.user_id,ownerName:r.owner_name,allianceId:r.alliance_id||null,playerColor:colorForUser(r.user_id),isCapital:!!r.is_capital,isCoastal:!!r.is_coastal,defense:Number(r.defense),maxDef:Number(r.max_def),foundedAt:Number(r.founded_at),towns:Array.isArray(r.towns)?r.towns:[],troops:buildTroopsObj(r.troops_summary),resources:buildResourcesObj(r.resources_summary),taxRate:30,inventory:{},plots:Array(30).fill(null),commanders:{},research:{},researchQueue:[],constructionQueue:[],productionQueue:[],trainingQueue:[]});
     });
     state.otherCities=[...aiCities,...remote];
     const wc=$('chip-world'); if(wc) wc.textContent=`(${Math.max(1,playerIds.size)} players)`;
@@ -288,16 +297,26 @@ window.MP={
     state.playerAllianceId=allianceId; state.playerRoles=[data.roleId||'r3']; state.cities.forEach(c=>c.allianceId=allianceId);
     await syncAllWorld(false); await saveNow(); return true;
   },
-  async leaveToNewAlliance(){
-    if(!user||!loaded) return;
+  async createAlliance(name,ticker,color){
+    if(!user||!loaded) return false;
     const newId='al_'+user.id.replace(/-/g,'').slice(0,10)+'_'+Date.now().toString(36).slice(-3);
-    const tk=tickerFromId(playerId,new Set(Object.values(state.alliances).map(a=>a.ticker)));
-    const al={id:newId,ownerUserId:user.id,name:playerId+' Alliance',ticker:tk,color:colorForUser(user.id),isPlayer:true,desc:'Independent faction.',recruitOpen:true,recruitMsg:'Open for allies.',pendingInvites:[],diplomacy:{red:'war',dun:'none'},members:state.cities.map(c=>c.id),roles:[{id:'r1',name:'Founder',perms:{invite:true,diplo:true,kick:true,manage:true}},{id:'r2',name:'Officer',perms:{invite:true,diplo:true,kick:false,manage:false}},{id:'r3',name:'Member',perms:{invite:false,diplo:false,kick:false,manage:false}}],memberRoles:{[playerId]:'r1'}};
-    state.alliances[newId]=al; state.playerAllianceId=newId; state.playerRoles=['r1']; state.cities.forEach(c=>c.allianceId=newId);
-    await sb.from('world_alliances').upsert(allianceToWorldRow(al),{onConflict:'id'});
+    const {data,error}=await sb.rpc('mp_alliance_action',{p_alliance_id:newId,p_action:'create_alliance',p_payload:{name,ticker,color,old_alliance_id:state.playerAllianceId}});
+    if(error||!data?.ok){ alert(data?.error||error?.message||'Could not create alliance.'); return false; }
+    state.playerAllianceId=newId; state.playerRoles=['r1']; state.cities.forEach(c=>c.allianceId=newId);
+    addLog(`Founded alliance [${ticker}] ${name}.`,'green');
+    await publishMyWorld(); await syncAllWorld(false); await saveNow(); return true;
+  },
+  async leaveAlliance(fromKick){
+    if(!user||!loaded) return;
+    const oldId=state.playerAllianceId;
+    if(oldId&&!fromKick){
+      await sb.rpc('mp_alliance_action',{p_alliance_id:oldId,p_action:'leave_alliance',p_payload:{}});
+    }
+    state.playerAllianceId=null; state.playerRoles=[]; state.cities.forEach(c=>c.allianceId=null);
+    if(!fromKick) addLog('Left your alliance. You are now independent.','gold');
     await publishMyWorld(); await syncAllWorld(false); await saveNow();
   },
-  async diplomacyAction(action,payload){ if(user&&loaded) await sb.rpc('mp_alliance_action',{p_alliance_id:state.playerAllianceId,p_action:action,p_payload:payload}); },
+  async diplomacyAction(action,payload){ if(user&&loaded&&state.playerAllianceId) await sb.rpc('mp_alliance_action',{p_alliance_id:state.playerAllianceId,p_action:action,p_payload:payload}); },
   async combatAction(kind,targetCity,extra){
     if(!user||!loaded||!targetCity||(!targetCity.remote&&!targetCity.isRemotePlayer)) return;
     const ts={}; for(const k in targetCity.troops) ts[k]=targetCity.troops[k].count||0;
@@ -338,27 +357,21 @@ async function begin(u,isNew){
   state.playerUserId=u.id; state.playerMemberName=playerId;
   const [{data:exCities},{data:exAlliances}]=await Promise.all([sb.from('world_cities').select('*').eq('destroyed',false), sb.from('world_alliances').select('*')]);
 
+  state.playerColor=state.playerColor||colorForUser(u.id);
   if(isNew){
-    const alId='al_'+u.id.replace(/-/g,'').slice(0,10), alColor=colorForUser(u.id), alTicker=tickerFromId(playerId,new Set((exAlliances||[]).map(a=>a.ticker)));
     const pos=pickMultiplayerSpawn(exCities||[]);
-    const cap=makeTown('wc_'+u.id.slice(0,8)+'_cap',playerId+' Capital',pos.x,pos.y,true,alId,Date.now());
+    const cap=makeTown('wc_'+u.id.slice(0,8)+'_cap',playerId+' Capital',pos.x,pos.y,true,null,Date.now());
     cap.isCapital=true; cap.maxDef=cap.defense=500;
-    delete state.alliances.you; state.alliances.red.diplomacy={[alId]:'war'}; state.alliances.dun.diplomacy={[alId]:'none'};
-    state.alliances[alId]={id:alId,ownerUserId:u.id,name:playerId+' Alliance',ticker:alTicker,color:alColor,isPlayer:true,desc:`Founded by <b>${esc(playerId)}</b>.`,recruitOpen:true,recruitMsg:'Active empires welcome!',pendingInvites:[],diplomacy:{red:'war',dun:'none'},members:[cap.id],roles:[{id:'r1',name:'Founder',perms:{invite:true,diplo:true,kick:true,manage:true}},{id:'r2',name:'Officer',perms:{invite:true,diplo:true,kick:false,manage:false}},{id:'r3',name:'Member',perms:{invite:false,diplo:false,kick:false,manage:false}}],memberRoles:{[playerId]:'r1'}};
-    state.playerAllianceId=alId; state.playerRoles=['r1']; state.cities=[cap]; state.activeCityIndex=0; state.showDots=true; syncDotsBtn();
-    state.logs=[{turn:1,msg:`Welcome ${playerId}! Your capital "${cap.name}" spawned at (${cap.x}, ${cap.y}) with ${cap.towns.length} province towns.`,type:'gold'}];
+    delete state.alliances.you;
+    state.playerAllianceId=null; state.playerRoles=[]; state.cities=[cap]; state.activeCityIndex=0; state.showDots=true; syncDotsBtn();
+    state.logs=[{turn:1,msg:`Welcome ${playerId}! Your capital "${cap.name}" spawned at (${cap.x}, ${cap.y}) with ${cap.towns.length} province towns. Open the Alliance tab to create or join an alliance.`,type:'gold'}];
   } else if(state.playerAllianceId==='you'){
-    const alId='al_'+u.id.replace(/-/g,'').slice(0,10), old=state.alliances.you||{}; delete state.alliances.you;
-    old.id=alId; old.ownerUserId=u.id; old.memberRoles={[playerId]:'r1'};
-    if(!old.ticker||old.ticker==='YOU') old.ticker=tickerFromId(playerId,new Set((exAlliances||[]).map(a=>a.ticker)));
-    state.alliances[alId]=old; state.playerAllianceId=alId;
-    state.cities.forEach((c,i)=>{ c.allianceId=alId; if(i===0) c.isCapital=true; if(c.id==='c1') c.id='wc_'+u.id.slice(0,8)+'_1'; });
-    old.members=state.cities.map(c=>c.id);
-    if(state.alliances.red){ state.alliances.red.diplomacy[alId]=state.alliances.red.diplomacy.you||'war'; delete state.alliances.red.diplomacy.you; }
-    if(state.alliances.dun){ state.alliances.dun.diplomacy[alId]=state.alliances.dun.diplomacy.you||'none'; delete state.alliances.dun.diplomacy.you; }
+    delete state.alliances.you;
+    state.playerAllianceId=null; state.playerRoles=[];
+    state.cities.forEach((c,i)=>{ c.allianceId=null; if(i===0) c.isCapital=true; if(c.id==='c1') c.id='wc_'+u.id.slice(0,8)+'_1'; });
   }
 
-  loaded=true; await publishMyWorld(); await processWorldEvents(); await syncWorldFromSupabase(false); await saveNow();
+  loaded=true; await processWorldEvents(); await publishMyWorld(); await syncWorldFromSupabase(false); await saveNow();
   $('chip-name').textContent=playerId; chip.style.display='flex'; status('Saved'); ov.style.display='none'; state.mapView.initialized=false; origRenderAll();
 
   try{
