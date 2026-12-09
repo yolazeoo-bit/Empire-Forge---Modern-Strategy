@@ -671,7 +671,7 @@ const state = {
     logs:[], prodTab:'refine', milTab:'overview', tradeTab:'hubs', researchSubTab:'overview',
     atk:{target:null,force:'land'}, allianceTab:'overview', mapTab:'area',
     mapView:{zoom:1,panX:0,panY:0,initialized:false}, mapNat:null,
-    showDots:false, noUpkeep:false, lastReport:null, occupations:[], airFlights:[]
+    showDots:true, noUpkeep:false, lastReport:null, occupations:[], airFlights:[]
 };
 state.otherCities.forEach(c=>{ c.maxDef=c.defense=(c.id==='c4'?2000:500); });
 state.cities.forEach(c=>{ c.maxDef=c.defense=500; });
@@ -2277,6 +2277,7 @@ function foundCity(name,x,y){
     state.cities.push(nc); if(state.playerAllianceId&&state.alliances[state.playerAllianceId]) state.alliances[state.playerAllianceId].members.push(nc.id);
     addLog(`Founded "${name}" at (${x}, ${y}).`,'green');
     renderAll();
+    window.MP?.syncCities();
 }
 
 function renderLogs(){ const b=document.getElementById('log-box'); b.innerHTML=state.logs.map(l=>`<div class="log-entry ${l.type}">[T${l.turn}] ${esc(l.msg)}</div>`).join(''); b.scrollTop=b.scrollHeight; }
@@ -2629,7 +2630,11 @@ function captureCity(t,from){
     t.maxDef=500+townBuildingLevelSum(t,'outpost')*120; t.defense=250;
     window.MP?.combatAction('capture',t,{cityId:t.id});
     t.isPlayer=true; t.remote=false; t.isRemotePlayer=false; t.ownerName=undefined; t.allianceId=state.playerAllianceId;
-    state.cities.push(t); getAlliance(state.playerAllianceId).members.push(t.id);
+    if(!t.plots||t.plots.length<30) t.plots=Array(30).fill(null);
+    if(!t.plots[0]) t.plots[0]={type:'townhall',level:1};
+    const mkCmd=()=>({name:'Unnamed'});
+    if(!t.commanders||!t.commanders.land) t.commanders={land:[mkCmd(),mkCmd(),mkCmd()],aviation:[mkCmd(),mkCmd(),mkCmd()],naval:[mkCmd(),mkCmd(),mkCmd()],launchers:[mkCmd(),mkCmd(),mkCmd()],special:[]};
+    state.cities.push(t); if(state.playerAllianceId&&state.alliances[state.playerAllianceId]) state.alliances[state.playerAllianceId].members.push(t.id);
     if(state.noUpkeep) applyCheat(t);
     addLog(`${t.name} & ${provinceName(t)} CAPTURED! Plunder sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'green');
 }
@@ -2704,6 +2709,7 @@ function endTurn(){
 document.querySelectorAll('.nav-btn').forEach(b=>b.onclick=()=>showView(b.dataset.target));
 document.getElementById('next-turn-btn').onclick=endTurn;
 addLog('Welcome to Empire Forge. Build, research, and expand.','gold');
+syncDotsBtn();
 renderAll();
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
