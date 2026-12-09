@@ -107,7 +107,11 @@ input[type=number]{width:60px}
 .rich-editor h1,.alli-desc h1{font-size:22px;color:#eab308;margin:8px 0}
 .rich-editor h2,.alli-desc h2{font-size:18px;color:#eab308;margin:6px 0}
 .rich-editor h3,.alli-desc h3{font-size:15px;color:#fde047;margin:4px 0}
-.rich-editor a,.alli-desc a{color:#60a5fa;text-decoration:underline}
+.rich-editor a,.alli-desc a{color:#60a5fa;text-decoration:underline;word-break:break-word}
+.rich-editor blockquote,.alli-desc blockquote{border-left:3px solid #eab308;padding-left:8px;color:#cbd5e1;margin:6px 0;background:rgba(255,255,255,.03)}
+.rich-editor ul,.rich-editor ol,.alli-desc ul,.alli-desc ol{padding-left:20px;margin:4px 0}
+.rich-editor hr,.alli-desc hr{border:none;border-top:1px solid #444;margin:8px 0}
+.prov-svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:8}
 </style>
 </head>
 <body>
@@ -241,7 +245,14 @@ input[type=number]{width:60px}
     <button class="btn primary" style="margin-top:10px;" onclick="confirmFoundCity()">Found City</button>
 </div></div></div>
 
-<div class="modal-overlay" id="town-menu-modal"><div class="modal" style="max-width:420px;"><div class="modal-header"><h3 id="town-menu-title">Town Options</h3><button class="modal-close" onclick="closeModal('town-menu-modal')">[X]</button></div><div class="modal-body" id="town-menu-body"></div></div></div>
+<div class="modal-overlay" id="establish-town-modal"><div class="modal" style="max-width:440px;"><div class="modal-header"><h3>Establish Province Town</h3><button class="modal-close" onclick="closeModal('establish-town-modal')">[X]</button></div><div class="modal-body">
+    <div id="est-town-parent" class="text-muted"></div>
+    <label>Town Name: <input type="text" id="est-town-name" maxlength="24" style="width:100%;margin-top:4px;"></label>
+    <label>Select Owned Square in 7x7 Province:<select id="est-town-square" style="width:100%;margin-top:4px;"></select></label>
+    <div id="est-town-note" class="text-muted" style="font-size:11px;"></div>
+    <div class="text-gold" style="font-size:11px;">Cost: 400 Gold, 100 Wood (7 Town Building Plots)</div>
+    <button class="btn primary" onclick="confirmEstablishTown()">Establish Town</button>
+</div></div></div>
 
 <div class="modal-overlay" id="role-modal"><div class="modal"><div class="modal-header"><h3>Manage Role</h3><button class="modal-close" onclick="closeModal('role-modal')">[X]</button></div><div class="modal-body">
     <label>Role Name: <input type="text" id="role-modal-name" style="width:100%;"></label>
@@ -537,22 +548,24 @@ const takenSet=()=>new Set(allCities().map(c=>c.x+','+c.y));
 const TERR_R=3;
 const MAX_PROVINCE_TOWNS=4, INIT_PROVINCE_TOWNS=3;
 const TOWN_NAMES=['Oakvale','Ironbridge','Redford','Ashford','Stonebrook','Westport','Greymill','Highfield','Fairhaven','Coldwater','Pinecrest','Briarwood','Northwatch','Silverbrook','Millbrook','Crossroads'];
-let townIdCounter=1, flightIdCounter=1;
+let townIdCounter=1, flightIdCounter=1, startCityOrder=1;
 const cheb=(a,x,y)=>Math.max(Math.abs(a.x-x),Math.abs(a.y-y));
 const worldCitiesSafe=()=>{ try{ return allCities(); }catch(e){ return []; } };
-// earliest town of city a that sits inside the overlap zone with city b
-function overlapClaim(a,b){ let best=Infinity; for(const t of (a.towns||[])){ if(cheb(b,t.x,t.y)<=TERR_R) best=Math.min(best,t.est||0); } return best; }
-// who owns the overlap between a and b: whoever put a town in it first (null = nobody yet)
+function overlapClaim(a,b){ let best=Infinity; for(const t of (a.towns||[])){ if(cheb(b,t.x,t.y)<=TERR_R) best=Math.min(best,t.est||a.foundedAt||0); } return best; }
+// Whoever put a town in the overlap first wins; if neither has yet, the older city/province keeps ownership.
 function overlapWinner(a,b){
     const ta=overlapClaim(a,b), tb=overlapClaim(b,a);
-    if(ta===Infinity&&tb===Infinity) return null;
-    if(ta===tb) return a.id<b.id?a:b;
-    return ta<tb?a:b;
+    if(ta!==Infinity||tb!==Infinity){
+        if(ta===tb) return ((a.foundedAt||0)!==(b.foundedAt||0))?((a.foundedAt||0)<(b.foundedAt||0)?a:b):(a.id<b.id?a:b);
+        return ta<tb?a:b;
+    }
+    if((a.foundedAt||0)!==(b.foundedAt||0)) return (a.foundedAt||0)<(b.foundedAt||0)?a:b;
+    return a.id<b.id?a:b;
 }
 function provinceOwner(x,y){
     const cands=allCities().filter(c=>cheb(c,x,y)<=TERR_R);
     if(!cands.length) return null;
-    return cands.reduce((best,c)=>{ const w=overlapWinner(best,c); if(w) return w; return cheb(c,x,y)<cheb(best,x,y)?c:best; });
+    return cands.reduce((best,c)=>overlapWinner(best,c));
 }
 // '' = allowed, otherwise the reason it is not
 function canEstablishAt(city,x,y){
@@ -588,10 +601,8 @@ const townParentCity=t=>allCities().find(c=>c.id===t.cityId);
 
 function createSubTown(city,name,x,y){
     return {
-        id:'tw'+(townIdCounter++), cityId:city.id, name, x, y, est:Date.now(),
-        plots:Array(7).fill(null),
-        constructionQueue:[],
-        jets:0, jetFuel:0, wingFuel:0
+        id:'tw_'+(townIdCounter++)+'_'+Math.random().toString(36).slice(2,5), cityId:city.id, name, x, y, est:Date.now(),
+        plots:Array(7).fill(null), constructionQueue:[], jets:0, jetFuel:0, wingFuel:0
     };
 }
 function spawnProvinceTowns(city,count){
@@ -615,11 +626,13 @@ function spawnProvinceTowns(city,count){
     }
 }
 
-function makeTown(id,name,x,y,isPlayer,allianceId){
+function makeTown(id,name,x,y,isPlayer,allianceId,foundedAt){
     const cmd=()=>({name:'Unnamed'});
     const troops={}; Object.keys(UNITS).forEach(k=>troops[k]={count:0,prod:0});
+    const hasState=typeof state!=='undefined'&&state&&state.cities;
     const c={
         id,name,x,y,isPlayer,allianceId, isCoastal:isCoastalCell(x,y), taxRate:30,
+        foundedAt:foundedAt||(hasState?Date.now():(++startCityOrder)),
         resources:{gold:15000,oil:1000,iron:1000,coal:1000,bauxite:500,silica:500,wood:2000},
         inventory:{steel:0,aluminium:0,glass:0,gasoline:0,ammunition:0,rifle:0,jet_engine:0,ship_hull:0,missile_body:0,nuke_core:0,ammo:0,jet_fuel:0,naval_fuel:0,rocket_fuel:0},
         plots:Array(30).fill(null).map((_,i)=>i===0?{type:'townhall',level:1}:null),
@@ -662,6 +675,8 @@ state.cities.forEach(c=>{ c.maxDef=c.defense=500; });
 state.alliances.red.members=['c4']; state.alliances.dun.members=['c3']; state.alliances.you.members=['c1'];
 state.alliances.you.diplomacy.red='war'; state.alliances.you.diplomacy.dun='none';
 state.alliances.red.diplomacy.you='war'; state.alliances.dun.diplomacy.you='none';
+state.incomingAllianceInvites=[]; state.playerUserId=null;
+function getAlliance(aid){ return state.alliances[aid]||{id:aid||'ind',name:'Independent',ticker:'IND',color:'#9ca3af',isPlayer:false,desc:'',diplomacy:{},members:[],roles:[],memberRoles:{}}; }
 // enemy garrisons so spies have something to report
 (function(){
     const rv=state.otherCities.find(c=>c.id==='c4'), du=state.otherCities.find(c=>c.id==='c3');
@@ -761,16 +776,15 @@ function getUnitProductionCap(city,unitKey){
 // PERMISSIONS & DIPLOMACY
 // ============================================================================
 function hasPerm(perm){
-    const a=state.alliances[state.playerAllianceId];
-    if(!a.roles) return true;
+    const a=getAlliance(state.playerAllianceId);
+    if(!a.roles||!a.roles.length) return true;
     return a.roles.some(r=>state.playerRoles.includes(r.id)&&r.perms[perm]);
 }
 function relationBetween(a,b){ if(a===b) return 'confederation'; const x=state.alliances[a]; return x&&x.diplomacy[b]||'none'; }
-function isAttackable(aid){ if(state.alliances[aid]&&state.alliances[aid].remote) return false; return RELATIONS[relationBetween(state.playerAllianceId,aid)].attackable; }
+function isAttackable(aid){ return RELATIONS[relationBetween(state.playerAllianceId,aid)].attackable; }
 
 function requestRelation(target,rel){
-    if(state.alliances[target]&&state.alliances[target].remote) return alert('Diplomacy with real players is coming in the next update.');
-    const me=state.playerAllianceId, current=relationBetween(me,target), T=state.alliances[target].ticker;
+    const me=state.playerAllianceId, current=relationBetween(me,target), T=getAlliance(target).ticker;
     if(!hasPerm('diplo')){ alert("You don't have permission to conduct diplomacy."); return renderAll(); }
     if(rel===current) return;
     if(rel==='war'){
@@ -779,27 +793,30 @@ function requestRelation(target,rel){
     }
     if(rel==='none'){
         if(!confirm(`Drop all relations with [${T}]?`)) return renderAll();
-        state.alliances[me].diplomacy[target]='none'; state.alliances[target].diplomacy[me]='none';
-        addLog(`[${state.alliances[me].ticker}] drops relations with [${T}] to None.`,'gold'); return renderAll();
+        getAlliance(me).diplomacy[target]='none'; getAlliance(target).diplomacy[me]='none';
+        window.MP?.diplomacyAction('set_diplomacy',{target_id:target,rel:'none',event_kind:'diplomacy_update'});
+        addLog(`[${getAlliance(me).ticker}] drops relations with [${T}] to None.`,'gold'); return renderAll();
     }
     if(state.proposals.outgoing.some(p=>p.target===target)){ alert('You already have a pending proposal to that alliance.'); return renderAll(); }
     if(!confirm(`Send a proposal for ${RELATIONS[rel].name} to [${T}]? They must accept.`)) return renderAll();
-    const proposal={id:'p'+(proposalIdCounter++),from:me,target,rel,fromMember:state.playerMemberName,turn:state.turn};
+    const proposal={id:'p_'+(proposalIdCounter++)+'_'+Date.now().toString(36),from:me,target,rel,fromMember:state.playerMemberName,turn:state.turn};
     state.proposals.outgoing.push(proposal);
-    addLog(`[${state.alliances[me].ticker}] proposes ${RELATIONS[rel].name} to [${T}].`,'gold');
-    if(!state.alliances[target].isPlayer) aiRespondToProposal(proposal);
+    addLog(`[${getAlliance(me).ticker}] proposes ${RELATIONS[rel].name} to [${T}].`,'gold');
+    if(!getAlliance(target).isPlayer) aiRespondToProposal(proposal);
+    else window.MP?.diplomacyAction('send_proposal',{id:proposal.id,from:me,target_id:target,rel});
     renderAll();
 }
 function sendTreaty(target){
-    const me=state.playerAllianceId, sel=document.getElementById('treaty-sel-'+target), rel=sel&&sel.value, T=state.alliances[target].ticker;
+    const me=state.playerAllianceId, sel=document.getElementById('treaty-sel-'+target), rel=sel&&sel.value, T=getAlliance(target).ticker;
     if(!hasPerm('diplo')) return alert("You don't have permission to conduct diplomacy.");
     if(!rel||rel===relationBetween(me,target)) return;
     if(state.proposals.outgoing.some(p=>p.target===target)) return alert('You already have a pending offer to that alliance.');
     if(!confirm(`Send a treaty offer for ${RELATIONS[rel].name} to [${T}]? It only takes effect if they accept.`)) return;
-    const proposal={id:'p'+(proposalIdCounter++),from:me,target,rel,fromMember:state.playerMemberName,turn:state.turn};
+    const proposal={id:'p_'+(proposalIdCounter++)+'_'+Date.now().toString(36),from:me,target,rel,fromMember:state.playerMemberName,turn:state.turn};
     state.proposals.outgoing.push(proposal);
-    addLog(`[${state.alliances[me].ticker}] sends a ${RELATIONS[rel].name} treaty offer to [${T}].`,'gold');
-    if(!state.alliances[target].isPlayer) aiRespondToProposal(proposal);
+    addLog(`[${getAlliance(me).ticker}] sends a ${RELATIONS[rel].name} treaty offer to [${T}].`,'gold');
+    if(!getAlliance(target).isPlayer) aiRespondToProposal(proposal);
+    else window.MP?.diplomacyAction('send_proposal',{id:proposal.id,from:me,target_id:target,rel});
     renderAll();
 }
 function declareWarOn(target){
@@ -839,8 +856,10 @@ function acceptProposal(id){
     const p=state.proposals.incoming.find(x=>x.id===id); if(!p) return;
     if(!hasPerm('diplo')) return alert("No permission.");
     state.proposals.incoming=state.proposals.incoming.filter(x=>x.id!==id);
-    state.alliances[p.from].diplomacy[p.target]=p.rel; state.alliances[p.target].diplomacy[p.from]=p.rel;
-    addLog(`Accepted ${RELATIONS[p.rel].name} from [${state.alliances[p.from].ticker}].`,'green');
+    getAlliance(p.from).diplomacy[p.target]=p.rel; getAlliance(p.target).diplomacy[p.from]=p.rel;
+    window.MP?.diplomacyAction('set_diplomacy',{target_id:p.from,rel:p.rel,event_kind:'diplomacy_update'});
+    window.MP?.diplomacyAction('respond_proposal',{id:p.id,from:p.from,target_id:p.from,rel:p.rel,accepted:true});
+    addLog(`Accepted ${RELATIONS[p.rel].name} from [${getAlliance(p.from).ticker}].`,'green');
     if(RELATIONS[p.rel].military) checkCascadeForNewPact(p.from,p.target);
     renderAll();
 }
@@ -848,7 +867,8 @@ function rejectProposal(id){
     const p=state.proposals.incoming.find(x=>x.id===id); if(!p) return;
     if(!hasPerm('diplo')) return alert("No permission.");
     state.proposals.incoming=state.proposals.incoming.filter(x=>x.id!==id);
-    addLog(`Rejected ${RELATIONS[p.rel].name} from [${state.alliances[p.from].ticker}].`,'red'); renderAll();
+    window.MP?.diplomacyAction('respond_proposal',{id:p.id,from:p.from,target_id:p.from,rel:p.rel,accepted:false});
+    addLog(`Rejected ${RELATIONS[p.rel].name} from [${getAlliance(p.from).ticker}].`,'red'); renderAll();
 }
 function triggerMMAP(aggressor,victim,seen=new Set()){
     seen.add(victim);
@@ -864,11 +884,12 @@ function triggerMMAP(aggressor,victim,seen=new Set()){
     }
 }
 function declareWarBetween(a,b){
-    state.alliances[a].diplomacy[b]='war'; state.alliances[b].diplomacy[a]='war';
+    getAlliance(a).diplomacy[b]='war'; getAlliance(b).diplomacy[a]='war';
     state.proposals.outgoing=state.proposals.outgoing.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
     state.proposals.incoming=state.proposals.incoming.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
-    addLog(`[${state.alliances[a].ticker}] declares war on [${state.alliances[b].ticker}]!`,'red');
-    triggerMMAP(a,b);   // a = aggressor, b = victim
+    if(a===state.playerAllianceId&&getAlliance(b).isPlayer) window.MP?.diplomacyAction('set_diplomacy',{target_id:b,rel:'war',event_kind:'diplomacy_update'});
+    addLog(`[${getAlliance(a).ticker}] declares war on [${getAlliance(b).ticker}]!`,'red');
+    triggerMMAP(a,b);
 }
 
 // ============================================================================
@@ -1062,29 +1083,43 @@ function renderProvinceSection(city){
     wrap.innerHTML=html;
 }
 
-async function establishProvinceTown(targetX,targetY){
+let estTownCityId=null;
+function establishProvinceTown(targetX,targetY){
     const city=activeCity();
-    if((city.towns||[]).length>=MAX_PROVINCE_TOWNS) return gameWarn(`This province already has ${MAX_PROVINCE_TOWNS} towns.`);
+    if(!city.towns) city.towns=[];
+    if(city.towns.length>=MAX_PROVINCE_TOWNS) return gameWarn(`This province already has ${MAX_PROVINCE_TOWNS} towns.`);
     if(!canPay(city,{gold:400,wood:100})) return gameWarn('Need 400 gold and 100 wood in '+city.name+'.');
-    let chosen=null;
+    const free=[]; let overlapBlocked=0;
+    for(let dx=-TERR_R;dx<=TERR_R;dx++) for(let dy=-TERR_R;dy<=TERR_R;dy++){
+        if(!dx&&!dy) continue;
+        const x=city.x+dx, y=city.y+dy;
+        const why=canEstablishAt(city,x,y);
+        if(!why) free.push({x,y,d:Math.abs(dx)+Math.abs(dy)});
+        else if(why.includes('got a town there first')) overlapBlocked++;
+    }
     if(targetX!==undefined&&targetY!==undefined){
         const why=canEstablishAt(city,targetX,targetY);
         if(why) return gameWarn(why);
-        chosen={x:targetX,y:targetY};
-    } else {
-        for(let dx=-TERR_R;dx<=TERR_R&&!chosen;dx++) for(let dy=-TERR_R;dy<=TERR_R&&!chosen;dy++){
-            if(!canEstablishAt(city,city.x+dx,city.y+dy)) chosen={x:city.x+dx,y:city.y+dy};
-        }
     }
-    if(!chosen) return gameWarn('No free square left in this province.');
-    const defName=TOWN_NAMES[(townIdCounter+city.towns.length*2)%TOWN_NAMES.length];
-    const nm=await askName(`Name for new town in ${provinceName(city)} at (${chosen.x}, ${chosen.y}):`,defName);
-    if(!nm) return;
-    if(canEstablishAt(city,chosen.x,chosen.y)) return gameWarn('Someone just claimed that square.');
+    if(!free.length) return gameWarn(overlapBlocked?'No owned land squares left (overlapping squares belong to an earlier province).':'No free land square left in this province.');
+    estTownCityId=city.id; free.sort((a,b)=>b.d-a.d);
+    document.getElementById('est-town-parent').textContent=`Parent: ${provinceName(city)} (${city.towns.length}/${MAX_PROVINCE_TOWNS} towns)`;
+    document.getElementById('est-town-name').value=TOWN_NAMES[(townIdCounter+city.towns.length*2)%TOWN_NAMES.length];
+    document.getElementById('est-town-square').innerHTML=free.map(s=>`<option value="${s.x},${s.y}" ${targetX===s.x&&targetY===s.y?'selected':''}>(${s.x}, ${s.y}) — ${Math.round(Math.hypot(s.x-city.x,s.y-city.y))} sq away</option>`).join('');
+    document.getElementById('est-town-note').textContent=overlapBlocked?`${overlapBlocked} overlapping square(s) excluded (owned by an earlier province).`:'';
+    document.getElementById('establish-town-modal').classList.add('active');
+}
+function confirmEstablishTown(){
+    const city=cityById(estTownCityId)||activeCity(); if(!city) return;
+    if(!city.towns) city.towns=[];
+    if(city.towns.length>=MAX_PROVINCE_TOWNS) return gameWarn('Max towns reached.');
+    if(!canPay(city,{gold:400,wood:100})) return gameWarn('Need 400 gold and 100 wood.');
+    const [sx,sy]=(document.getElementById('est-town-square').value||'').split(',').map(Number);
+    const why=canEstablishAt(city,sx,sy); if(why) return gameWarn(why);
+    const nm=document.getElementById('est-town-name').value.trim().slice(0,24)||TOWN_NAMES[townIdCounter%TOWN_NAMES.length];
     pay(city,{gold:400,wood:100});
-    const tw=createSubTown(city,nm.slice(0,24),chosen.x,chosen.y);
-    city.towns.push(tw);
-    state.activeTownId=tw.id;
+    const tw=createSubTown(city,nm,sx,sy); city.towns.push(tw); state.activeTownId=tw.id;
+    closeModal('establish-town-modal');
     addLog(`Established town "${tw.name}" in ${provinceName(city)} at (${tw.x}, ${tw.y}).`,'green');
     renderAll();
 }
@@ -1207,7 +1242,7 @@ function redeployJetsFromTown(townId){
     if(tw.wingFuel+tw.jetFuel<fuelNeed) return alert(`Need ${fuelNeed} fuel (wing or depot) at ${tw.name} to take off.`);
     const useWing=Math.min(tw.wingFuel,fuelNeed);
     tw.wingFuel-=useWing; tw.jetFuel-=(fuelNeed-useWing);
-    const keepPerJet=tw.jets>amt?Math.floor(tw.wingFuel/tw.jets):0;
+    const keepPerJet=tw.jets>0?Math.floor(tw.wingFuel/tw.jets):0;
     const carried=Math.min(tw.wingFuel,keepPerJet*amt);
     tw.wingFuel=Math.max(0,tw.wingFuel-carried);
     tw.jets-=amt;
@@ -1258,6 +1293,7 @@ function launchTownAirstrike(townId){
     addLog(`Airstrip ${tw.name} strikes ${target.name} with ${amt} Jets for ${power} damage — ${amt-lost}/${amt} returned${lost?` (${lost} lost)`:''}.`,'gold');
     const kl=Object.entries(kills).map(([k,n])=>n+' '+UNITS[k].name).join(', ');
     addLog(`${target.name} lost ${kl||'no units'}. Defense: ${Math.floor(target.defense)}/${target.maxDef}.`,'');
+    window.MP?.combatAction('airstrike',target,{damage:power,kills});
     renderAll();
 }
 
@@ -1527,7 +1563,7 @@ function renderAlliance(){
                 <h3 style="color:${me.color};">[${esc(me.ticker)}] ${esc(me.name)}</h3>
                 <div class="text-muted">Members: <strong>${memberCount}</strong> | Cities: <strong>${state.cities.length}</strong> | Province Towns: <strong>${totalTowns}</strong></div>
                 <div class="text-muted">Recruitment: <strong class="${me.recruitOpen?'text-green':'text-red'}">${me.recruitOpen?'Open':'Invite Only'}</strong></div>
-                <div class="alli-desc" style="background:#1a1a1a;border:1px solid #333;padding:8px;width:100%;margin-top:4px;">${me.desc||'<span class="text-muted">No alliance charter set.</span>'}</div>
+                <div class="alli-desc" style="background:#1a1a1a;border:1px solid #333;padding:8px;width:100%;margin-top:4px;">${sanitizeHtml(me.desc||'<span class="text-muted">No alliance charter set.</span>')}</div>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
                 <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
@@ -1539,6 +1575,7 @@ function renderAlliance(){
                         <span class="perm-badge">Kick: ${canKick?'Yes':'No'}</span>
                         <span class="perm-badge">Manage: ${canManage?'Yes':'No'}</span>
                     </div>
+                    ${window.MP?`<button class="btn danger small" style="margin-top:6px;" onclick="window.MP.leaveToNewAlliance()">Leave &amp; Found Own Alliance</button>`:''}
                 </div>
                 <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
                     <h3>Diplomatic Summary</h3>
@@ -1565,7 +1602,7 @@ function renderAlliance(){
             if(aid===state.playerAllianceId) continue;
             const o=state.alliances[aid], rel=relationBetween(state.playerAllianceId,aid), ri=RELATIONS[rel];
             const members=o.members.map(cid=>{ const ct=[...state.cities,...state.otherCities].find(cc=>cc.id===cid); return ct?ct.name:cid; }).join(', ');
-            html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;"><div class="flex-between" style="width:100%;"><div><strong style="color:${o.color};">[${esc(o.ticker)}] ${esc(o.name)}</strong></div><div class="text-muted">${esc(members)||'—'}</div></div>
+            html+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;"><div class="flex-between" style="width:100%;"><div><strong style="color:${o.color};">[${esc(o.ticker)}] ${esc(o.name)}</strong> <span class="perm-badge">${o.isPlayer?'Player':'AI'}</span></div><div class="flex-row"><span class="text-muted">${esc(members)||'—'}</span><button class="btn small" onclick="viewAllianceProfile('${aid}')">Profile</button></div></div>
                 <div class="flex-row" style="gap:8px;"><span>Relation: <strong style="color:${ri.color};">${ri.name}</strong></span>
                 <select id="treaty-sel-${aid}" ${!canDiplo?'disabled':''}>${Object.entries(RELATIONS).filter(([k])=>k!=='war'&&k!==rel).map(([k,r])=>`<option value="${k}" style="color:${r.color};">${k==='none'?'None (end relation)':r.name}</option>`).join('')}</select>
                 <button class="btn primary" onclick="sendTreaty('${aid}')" ${!canDiplo||state.proposals.outgoing.some(p=>p.target===aid)?'disabled':''}>Send Treaty Offer</button>
@@ -1605,12 +1642,29 @@ function renderAlliance(){
                 <button class="btn primary" onclick="inviteMember()">Send Invite</button>
             </div></div>`;
         } else html+='<div class="warning-box">You lack the Invite permission to send recruitment invites.</div>';
+        const myInvs=state.incomingAllianceInvites||[];
+        if(myInvs.length){
+            html+='<h3 style="margin-top:10px;">Your Incoming Alliance Invites</h3>';
+            myInvs.forEach(inv=>{
+                html+=`<div class="list-item" style="border-color:#22c55e;"><div><strong>[${esc(inv.ticker)}] ${esc(inv.allianceName)}</strong> <span class="text-muted">(by ${esc(inv.from)})</span></div>
+                    <div class="flex-row"><button class="btn success small" onclick="window.MP?.acceptInvite('${inv.allianceId}')">Join</button><button class="btn danger small" onclick="state.incomingAllianceInvites=state.incomingAllianceInvites.filter(x=>x.allianceId!=='${inv.allianceId}');renderAll()">Decline</button></div></div>`;
+            });
+        }
         if(invites.length){
-            html+='<h3 style="margin-top:10px;">Pending Invitations</h3>';
+            html+='<h3 style="margin-top:10px;">Outgoing Invitations</h3>';
             invites.forEach((inv,i)=>{
                 const r=roles.find(x=>x.id===inv.roleId);
                 html+=`<div class="list-item"><div><strong>${esc(inv.name)}</strong> — Starting Role: <span class="text-gold">${r?esc(r.name):'?'}</span></div>
-                    <div class="flex-row">${canInvite?`<button class="btn success small" onclick="acceptInviteSim(${i})">Accept (Join)</button><button class="btn danger small" onclick="cancelInvite(${i})">Revoke</button>`:''}</div></div>`;
+                    <div class="flex-row">${canInvite?`<button class="btn danger small" onclick="cancelInvite(${i})">Revoke</button>`:''}</div></div>`;
+            });
+        }
+        const openAlliances=Object.values(state.alliances).filter(a=>a.id!==state.playerAllianceId&&a.isPlayer&&a.recruitOpen);
+        if(openAlliances.length){
+            html+='<h3 style="margin-top:10px;">Open Alliances in World</h3>';
+            openAlliances.forEach(a=>{
+                const mc=Object.keys(a.memberRoles||{}).length||a.members?.length||0;
+                html+=`<div class="list-item"><div><strong style="color:${a.color};">[${esc(a.ticker)}] ${esc(a.name)}</strong> <span class="text-muted">(${mc} members) — ${esc(a.recruitMsg||'Open')}</span></div>
+                    <div class="flex-row"><button class="btn small" onclick="viewAllianceProfile('${a.id}')">Profile</button><button class="btn primary small" onclick="window.MP?.joinAlliance('${a.id}')">Join</button></div></div>`;
             });
         }
         content=html;
@@ -1631,13 +1685,17 @@ function renderAlliance(){
                     <button onclick="formatDoc('underline')"><u>U</u></button><button onclick="formatDoc('strikeThrough')"><s>S</s></button>
                     <button onclick="formatDoc('formatBlock','H1')">H1</button><button onclick="formatDoc('formatBlock','H2')">H2</button><button onclick="formatDoc('formatBlock','H3')">H3</button><button onclick="formatDoc('formatBlock','P')">Text</button>
                     <button onclick="formatDoc('insertUnorderedList')">• List</button><button onclick="formatDoc('insertOrderedList')">1. List</button>
-                    <button onclick="formatDoc('justifyLeft')">Left</button><button onclick="formatDoc('justifyCenter')">Center</button>
+                    <input type="color" title="Text color" value="#eab308" style="width:26px;height:24px;padding:0;border:1px solid #555;background:#222;" onchange="formatDoc('foreColor',this.value)">
+                    <button onclick="formatDoc('formatBlock','BLOCKQUOTE')">❝ Quote</button>
+                    <button onclick="formatDoc('justifyLeft')">Left</button><button onclick="formatDoc('justifyCenter')">Center</button><button onclick="formatDoc('justifyRight')">Right</button>
                     <button onclick="formatDoc('insertHorizontalRule')">―</button>
-                    <button onclick="insertAlliLink()">🔗 Link</button><button onclick="formatDoc('unlink')">Unlink</button>
-                    <button onclick="document.getElementById('alli-img-file').click()">🖼 Image</button>
+                    <button onclick="insertAlliLink()">🔗 Link</button><button onclick="linkifyEditorNow()">✨ Linkify</button><button onclick="formatDoc('unlink')">Unlink</button>
+                    <button onclick="document.getElementById('alli-img-file').click()">🖼 Upload Img</button>
+                    <button onclick="insertAlliImgUrl()">🌐 Img URL</button>
+                    <button onclick="formatDoc('removeFormat')">Clear</button>
                     <input type="file" id="alli-img-file" accept="image/*" style="display:none" onchange="insertAlliImage(this)">
                     <button onclick="toggleSource()">&lt;/&gt; Source</button></div>
-                    <div id="alliance-desc-editor" class="rich-editor" contenteditable="true" placeholder="Enter alliance description here...">${me.desc}</div>
+                    <div id="alliance-desc-editor" class="rich-editor" contenteditable="true" placeholder="Enter alliance description here...">${sanitizeHtml(me.desc||'')}</div>
                     <textarea id="alliance-desc-source" style="display:none;width:100%;height:150px;font-family:monospace;margin-top:4px;"></textarea></div>
                 <button class="btn success" onclick="saveAllianceProfile()">Save Profile</button>
             </div>`;
@@ -1734,6 +1792,20 @@ function toggleSource(){
     if(src.style.display==='none'){ src.value=ed.innerHTML; ed.style.display='none'; src.style.display='block'; }
     else { ed.innerHTML=src.value; src.style.display='none'; ed.style.display='block'; }
 }
+function viewAllianceProfile(aid){
+    const al=getAlliance(aid), mc=Object.keys(al.memberRoles||{}).length||al.members?.length||0;
+    document.getElementById('town-menu-title').textContent=`[${al.ticker}] ${al.name}`;
+    document.getElementById('town-menu-body').innerHTML=`<div class="list-item" style="flex-direction:column;align-items:flex-start;"><strong style="color:${al.color};">[${esc(al.ticker)}] ${esc(al.name)}</strong><span class="text-muted">Members: ${mc} | Recruitment: ${al.recruitOpen?'Open':'Invite Only'}</span></div><div class="alli-desc" style="background:#1a1a1a;border:1px solid #333;padding:10px;">${sanitizeHtml(al.desc||'<span class="text-muted">No profile set.</span>')}</div>`;
+    document.getElementById('town-menu-modal').classList.add('active');
+}
+function linkifyEditorNow(){ const ed=document.getElementById('alliance-desc-editor'); if(!ed) return; linkifyNodes(ed); ed.focus(); }
+async function insertAlliImgUrl(){
+    saveAlliSel();
+    const url=await askName('Image URL (https://...):','https://');
+    if(!url) return;
+    const u=/^https?:\/\//i.test(url.trim())?url.trim():'https://'+url.trim();
+    restoreAlliSel(); document.execCommand('insertImage',false,u);
+}
 function saveAllianceProfile(){
     if(!hasPerm('manage')) return alert('No permission.');
     const me=state.alliances[state.playerAllianceId];
@@ -1744,10 +1816,11 @@ function saveAllianceProfile(){
     if(!name||!ticker) return alert('Name and ticker required.');
     me.name=name.slice(0,30); me.ticker=ticker.slice(0,4); me.color=color; me.desc=sanitizeHtml(src.style.display==='block'?src.value:ed.innerHTML);
     document.activeElement&&document.activeElement.blur();
+    window.MP?.syncAlliance(me);
     addLog('Alliance profile updated.','gold'); renderAll();
 }
-function toggleRecruitOpen(){ if(!hasPerm('manage')) return; const me=state.alliances[state.playerAllianceId]; me.recruitOpen=!me.recruitOpen; renderAll(); }
-function saveRecruitMsg(){ if(!hasPerm('manage')) return; state.alliances[state.playerAllianceId].recruitMsg=document.getElementById('recruit-msg-input').value.trim(); addLog('Updated recruitment notice.','gold'); renderAll(); }
+function toggleRecruitOpen(){ if(!hasPerm('manage')) return; const me=state.alliances[state.playerAllianceId]; me.recruitOpen=!me.recruitOpen; window.MP?.syncAlliance(me); renderAll(); }
+function saveRecruitMsg(){ if(!hasPerm('manage')) return; const me=state.alliances[state.playerAllianceId]; me.recruitMsg=document.getElementById('recruit-msg-input').value.trim(); window.MP?.syncAlliance(me); addLog('Updated recruitment notice.','gold'); renderAll(); }
 function cancelProposal(id){ state.proposals.outgoing=state.proposals.outgoing.filter(p=>p.id!==id); addLog('Proposal cancelled.','gold'); renderAll(); }
 function inviteMember(){
     if(!hasPerm('invite')) return alert('No permission.');
@@ -1756,16 +1829,12 @@ function inviteMember(){
     const me=state.alliances[state.playerAllianceId];
     if(me.memberRoles[name]) return alert('Already a member.');
     if(me.pendingInvites.some(i=>i.name===name)) return alert('Already invited.');
-    me.pendingInvites.push({name,roleId}); addLog(`Sent alliance invite to ${name}.`,'green'); renderAll();
+    me.pendingInvites.push({name,roleId}); me._lastInvited=name; me._lastInviteRole=roleId;
+    window.MP?.syncAlliance(me); addLog(`Sent alliance invite to ${name}.`,'green'); renderAll();
 }
-function acceptInviteSim(idx){
-    const me=state.alliances[state.playerAllianceId], inv=me.pendingInvites[idx]; if(!inv) return;
-    me.pendingInvites.splice(idx,1); me.memberRoles[inv.name]=inv.roleId;
-    addLog(`${inv.name} accepted the invite and joined the alliance.`,'green'); renderAll();
-}
-function cancelInvite(idx){ state.alliances[state.playerAllianceId].pendingInvites.splice(idx,1); renderAll(); }
-function changeMemberRole(name,roleId){ if(!hasPerm('manage')) return; state.alliances[state.playerAllianceId].memberRoles[name]=roleId; renderAll(); }
-function kickMember(name){ if(!hasPerm('kick')) return alert('No permission.'); delete state.alliances[state.playerAllianceId].memberRoles[name]; addLog(`Kicked ${name}.`,'red'); renderAll(); }
+function cancelInvite(idx){ const me=state.alliances[state.playerAllianceId]; me.pendingInvites.splice(idx,1); window.MP?.syncAlliance(me); renderAll(); }
+function changeMemberRole(name,roleId){ if(!hasPerm('manage')) return; const me=state.alliances[state.playerAllianceId]; me.memberRoles[name]=roleId; window.MP?.syncAlliance(me); renderAll(); }
+function kickMember(name){ if(!hasPerm('kick')) return alert('No permission.'); const me=state.alliances[state.playerAllianceId]; delete me.memberRoles[name]; me._lastKicked=name; window.MP?.syncAlliance(me); addLog(`Kicked ${name}.`,'red'); renderAll(); }
 function createRole(){
     if(!hasPerm('manage')) return;
     const r={id:'r'+(nextRoleId++),name:'New Role',perms:{invite:false,diplo:false,kick:false,manage:false}};
@@ -1797,6 +1866,7 @@ function saveRole(){
     const r=state.alliances[state.playerAllianceId].roles.find(x=>x.id===editingRoleId); if(!r) return;
     r.name=document.getElementById('role-modal-name').value.trim()||'Role';
     ['invite','diplo','kick','manage'].forEach(p=>r.perms[p]=document.getElementById('perm-'+p).checked);
+    window.MP?.syncAlliance(state.alliances[state.playerAllianceId]);
     closeModal('role-modal'); renderAll();
 }
 
@@ -1979,11 +2049,28 @@ function renderMap(){
     inner.style.width=state.mapNat.w+'px'; inner.style.height=state.mapNat.h+'px';
     inner.appendChild(buildAreaSvg());
     const hl=document.createElement('div'); hl.id='cell-hl'; inner.appendChild(hl);
-    all.forEach(c=>{
-        const p=cellPct(c.x-TERR_R,c.y+TERR_R), el=document.createElement('div'), col=cityColor(c), n=2*TERR_R+1;
-        el.className='terr-zone'; el.style.cssText=`left:${p.l}%;top:${p.t}%;width:${p.w*n}%;height:${p.h*n}%;border-color:${col};background:${col}22;`;
-        inner.appendChild(el);
-    });
+    (function drawProvinces(){
+        const NS='http://www.w3.org/2000/svg', psvg=document.createElementNS(NS,'svg');
+        psvg.setAttribute('class','prov-svg'); psvg.setAttribute('viewBox',`0 0 ${REF_W} ${REF_H}`); psvg.setAttribute('preserveAspectRatio','none');
+        all.forEach(c=>{
+            const col=cityColor(c), owned=new Set(); let fillD='', edgeD='';
+            for(let dx=-TERR_R;dx<=TERR_R;dx++) for(let dy=-TERR_R;dy<=TERR_R;dy++){
+                const gx=c.x+dx, gy=c.y+dy;
+                if(inGrid(gx,gy)&&provinceOwner(gx,gy)?.id===c.id) owned.add(gx+','+gy);
+            }
+            owned.forEach(k=>{
+                const [gx,gy]=k.split(',').map(Number), [px,py]=cellToPx(gx,gy);
+                fillD+=`M${px},${py}h${CELL}v${CELL}h-${CELL}Z`;
+                if(!owned.has(gx+','+(gy+1))) edgeD+=`M${px},${py}h${CELL}`;
+                if(!owned.has(gx+','+(gy-1))) edgeD+=`M${px},${py+CELL}h${CELL}`;
+                if(!owned.has((gx-1)+','+gy)) edgeD+=`M${px},${py}v${CELL}`;
+                if(!owned.has((gx+1)+','+gy)) edgeD+=`M${px+CELL},${py}v${CELL}`;
+            });
+            if(fillD){ const pf=document.createElementNS(NS,'path'); pf.setAttribute('d',fillD); pf.setAttribute('fill',col); pf.setAttribute('fill-opacity','.16'); psvg.appendChild(pf); }
+            if(edgeD){ const pe=document.createElementNS(NS,'path'); pe.setAttribute('d',edgeD); pe.setAttribute('fill','none'); pe.setAttribute('stroke',col); pe.setAttribute('stroke-width','1.6'); pe.setAttribute('stroke-dasharray','3 2'); pe.setAttribute('vector-effect','non-scaling-stroke'); psvg.appendChild(pe); }
+        });
+        inner.appendChild(psvg);
+    })();
     if(state.showDots) all.forEach(c=>{
         const p=cellPct(c.x,c.y), el=document.createElement('div'); el.className='city-cell';
         el.style.left=p.l+'%'; el.style.top=p.t+'%'; el.style.width=p.w+'%'; el.style.height=p.h+'%';
@@ -2127,7 +2214,8 @@ function foundCity(name,x,y){
     if(terrainAt(x,y)!=='land'||cityAt(x,y)) return alert('Invalid square.');
     if(from.resources.gold<cost) return alert('Not enough gold.');
     from.resources.gold-=cost;
-    const nc=makeTown('c'+(Date.now()%1e6)+state.cities.length,name,x,y,true,state.playerAllianceId);
+    const uid=state.playerUserId?state.playerUserId.slice(0,8)+'_':'';
+    const nc=makeTown('wc_'+uid+Date.now().toString(36)+'_'+state.cities.length,name,x,y,true,state.playerAllianceId,Date.now());
     nc.resources={gold:500,oil:0,iron:200,coal:200,bauxite:0,silica:100,wood:500};
     nc.maxDef=nc.defense=500;
     if(state.noUpkeep) applyCheat(nc);
@@ -2214,11 +2302,12 @@ function dipMission(type,id){
         addLog(`${me.name}: spies reported on ${t.name}.`,'green');
         html=`<div class="report-box"><strong>Spy report — ${esc(t.name)}</strong> (${pct}% chance, spies returned)<br>Defense: ${Math.floor(t.defense)}/${t.maxDef}<br>${rows.length?rows.join('<br>'):'No units stationed.'}</div>`;
     } else {
-        const frac=Math.min(.5,.04*n), loot=[];
+        const frac=Math.min(.5,.04*n), loot=[], stolenObj={};
         for(const r in t.resources){
             const amt=Math.floor(t.resources[r]*frac);
-            if(amt>0){ t.resources[r]-=amt; me.resources[r]+=amt; loot.push(`${amt} ${r}`); }
+            if(amt>0){ t.resources[r]-=amt; me.resources[r]+=amt; stolenObj[r]=amt; loot.push(`${amt} ${r}`); }
         }
+        window.MP?.combatAction('thief',t,{stolen:stolenObj});
         addLog(`${me.name}: thieves stole ${loot.join(', ')||'nothing'} from ${t.name}.`,'green');
         html=`<div class="report-box"><strong>Theft SUCCEEDED in ${esc(t.name)}</strong> (${pct}% chance, thieves returned home)<br>Stole ${Math.round(frac*100)}% of each resource and delivered it to ${esc(me.name)}:<br>${loot.join(', ')||'nothing'}</div>`;
     }
@@ -2422,6 +2511,7 @@ function launchSingle(fk,u){
     const kl=Object.entries(kills).map(([k,n])=>n+' '+UNITS[k].name).join(', ');
     addLog(`${target.name} lost ${kl||'no units'}. Garrison left: ${Math.floor(garrisonStrength(target))} strength, defense ${Math.floor(target.defense)}/${target.maxDef}.`,'');
     if(target.defense<=0&&garrisonStrength(target)<=0) addLog(`${target.name}'s defenses are broken. Open Launch Attack > Occupy to ruin or capture it.`,'green');
+    window.MP?.combatAction('attack',target,{damage:power,kills});
     renderAll();
 }
 const OCCUPY_TURNS=3;
@@ -2471,18 +2561,20 @@ function ruinCity(t,from,op){
     const old=state.alliances[t.allianceId]; if(old) old.members=old.members.filter(m=>m!==t.id);
     const loot=[]; for(const r in t.resources){ const take=Math.floor(t.resources[r]*.25); if(take>0){ from.resources[r]+=take; loot.push(take+' '+r); } }
     returnUnits(op,from);
-    addLog(`${t.name} has been RUINED. Every building is destroyed and the province towns are gone. Salvage sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'red');
+    window.MP?.combatAction('ruin',t,{});
+    addLog(`${t.name} has been RUINED. Salvage sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'red');
 }
 function captureCity(t,from){
     state.otherCities=state.otherCities.filter(c=>c.id!==t.id);
-    const old=state.alliances[t.allianceId]; old.members=old.members.filter(m=>m!==t.id);
+    const old=state.alliances[t.allianceId]; if(old) old.members=old.members.filter(m=>m!==t.id);
     const loot=[];
     for(const r in t.resources){ const take=Math.floor(t.resources[r]*.4); from.resources[r]+=take; t.resources[r]=Math.floor(t.resources[r]*.2); if(take>0) loot.push(take+' '+r); }
     for(const k in t.inventory) t.inventory[k]=0;
     for(const k in t.troops) t.troops[k]={count:0,prod:0};
-    t.isPlayer=true; t.allianceId=state.playerAllianceId; t.maxDef=500+townBuildingLevelSum(t,'outpost')*120; t.defense=250;
-    state.cities.push(t); state.alliances[state.playerAllianceId].members.push(t.id);
+    t.isPlayer=true; t.remote=false; t.isRemotePlayer=false; t.ownerName=undefined; t.allianceId=state.playerAllianceId; t.maxDef=500+townBuildingLevelSum(t,'outpost')*120; t.defense=250;
+    state.cities.push(t); getAlliance(state.playerAllianceId).members.push(t.id);
     if(state.noUpkeep) applyCheat(t);
+    window.MP?.combatAction('capture',t,{});
     addLog(`${t.name} & ${provinceName(t)} CAPTURED! Plunder sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'green');
 }
 
