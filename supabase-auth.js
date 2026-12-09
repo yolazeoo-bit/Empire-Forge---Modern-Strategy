@@ -126,15 +126,24 @@ async function submit(){
 
 // ---------- save / load ----------
 function snapshot(){
-  const s=JSON.parse(JSON.stringify(state));
+  const copy=Object.assign({},state,{
+    otherCities:state.otherCities.filter(c=>!c.remote),
+    alliances:Object.fromEntries(Object.entries(state.alliances).filter(([k,a])=>!a.remote))
+  });
+  const s=JSON.parse(JSON.stringify(copy));
+  Object.values(s.alliances).forEach(a=>{ if(a.diplomacy) Object.keys(a.diplomacy).forEach(k=>{ if(k.startsWith('p_')) delete a.diplomacy[k]; }); });
   delete s.mapView; delete s.mapNat; delete s.lastReport;
-  s._nextRoleId=nextRoleId; s._proposalIdCounter=proposalIdCounter;
+  s._nextRoleId=nextRoleId; s._proposalIdCounter=proposalIdCounter; s._townIdCounter=townIdCounter; s._flightIdCounter=flightIdCounter;
   return s;
 }
 function applySave(s){
   nextRoleId=s._nextRoleId||nextRoleId; proposalIdCounter=s._proposalIdCounter||proposalIdCounter;
-  delete s._nextRoleId; delete s._proposalIdCounter;
+  const tid=s._townIdCounter||1, fid=s._flightIdCounter||1;
+  delete s._nextRoleId; delete s._proposalIdCounter; delete s._townIdCounter; delete s._flightIdCounter;
   Object.assign(state,s);
+  let mx=0;
+  [...state.cities,...state.otherCities].forEach(c=>(c.towns||[]).forEach(t=>{ if(t.est===undefined) t.est=0; const n=+String(t.id).replace(/\D/g,''); if(n>mx) mx=n; }));
+  townIdCounter=Math.max(tid,mx+1); flightIdCounter=Math.max(fid,flightIdCounter);
   state.mapView={zoom:1,panX:0,panY:0,initialized:false};
   state.activeCityIndex=Math.min(state.activeCityIndex||0,state.cities.length-1);
   [...state.cities,...state.otherCities].forEach(c=>{ while(c.plots.length<30) c.plots.push(null); });
@@ -148,10 +157,22 @@ async function begin(u,isNew){
     if(error) throw error;
     if(data&&data.state) applySave(data.state); else isNew=true;
   }
+  await loadWorld();
+  if(isNew) setupNewPlayer();
   loaded=true;
-  if(isNew){ state.playerMemberName=playerId; await saveNow(); }
+  if(isNew){
+    for(let i=0;i<6;i++){
+      const err=await publishWorld(true);
+      if(!err) break;
+      if(err.code==='23505'){ await loadWorld(); const p=pickSpawn(); if(p) relocateCapital(p[0],p[1]); }
+      else { console.error(err); break; }
+    }
+    await saveNow();
+  } else { publishWorld(true).then(e=>{ if(e) console.error(e); }); }
   $('chip-name').textContent=playerId; chip.style.display='flex'; status('Saved');
   ov.style.display='none'; renderAll();
+  setInterval(poll,20000);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) poll(); });
 }
 async function saveNow(){
   if(!user||!loaded) return;
@@ -160,10 +181,83 @@ async function saveNow(){
   const snap=snapshot();
   const {error}=await sb.from('game_saves').upsert({user_id:user.id,state:snap,turn:snap.turn,updated_at:new Date().toISOString()},{onConflict:'user_id'});
   saving=false; status(error?'Save failed!':'Saved');
+  publishWorld(false).then(e=>{ if(e) console.error(e); });
   if(error) console.error(error);
   if(again){ again=false; saveNow(); }
 }
 function scheduleSave(){ if(!loaded) return; status('Unsaved...'); clearTimeout(timer); timer=setTimeout(()=>{ timer=null; saveNow(); },1200); }
+
+// ---------- multiplayer world ----------
+let worldSig='', worldRemoteSig='';
+function pickSpawn(){
+  const mine=state.cities[0], others=state.otherCities;
+  for(const gap of [8,7,5]){
+    const cands=[];
+    for(let x=-CX0;x<=CX0;x++) for(let y=-CY0;y<=CY0;y++){
+      if(terrainAt(x,y)!=='land') continue;
+      if(others.some(o=>Math.max(Math.abs(o.x-x),Math.abs(o.y-y))<gap)) continue;
+      let land=0; for(let dx=-3;dx<=3;dx++) for(let dy=-3;dy<=3;dy++) if(terrainAt(x+dx,y+dy)==='land') land++;
+      if(land>=30) cands.push([x,y]);
+    }
+    if(cands.length) return cands[Math.floor(Math.random()*cands.length)];
+  }
+  return null;
+}
+function relocateCapital(x,y){
+  const c=state.cities[0];
+  c.x=x; c.y=y; c.isCoastal=isCoastalCell(x,y); c.name=playerId+"'s Capital";
+  c.towns=[]; spawnProvinceTowns(c,INIT_PROVINCE_TOWNS);
+}
+function setupNewPlayer(){
+  const c=state.cities[0], a=state.alliances[state.playerAllianceId];
+  state.playerMemberName=playerId;
+  a.memberRoles={[playerId]:'r1'};
+  a.name=playerId+"'s Dominion";
+  a.ticker=(playerId.replace(/[^A-Za-z0-9]/g,'').slice(0,3).toUpperCase())||'YOU';
+  const tooClose=state.otherCities.some(o=>Math.max(Math.abs(o.x-c.x),Math.abs(o.y-c.y))<8);
+  if(tooClose){ const p=pickSpawn(); if(p) relocateCapital(p[0],p[1]); else alert('The world is full near spawn.'); }
+}
+async function publishWorld(force){
+  if(!user||!loaded) return null;
+  const a=state.alliances[state.playerAllianceId];
+  const rows=state.cities.map(c=>({user_id:user.id,city_id:c.id,player_id:playerId,name:c.name,x:c.x,y:c.y,
+    alliance_name:a.name,ticker:a.ticker,color:a.color,
+    towns:(c.towns||[]).map(t=>({n:t.name,x:t.x,y:t.y,est:t.est||0}))}));
+  const sig=JSON.stringify(rows);
+  if(!force&&sig===worldSig) return null;
+  const {error}=await sb.from('world_cities').upsert(rows,{onConflict:'user_id,city_id'});
+  if(error) return error;
+  worldSig=sig;
+  await sb.from('world_cities').delete().eq('user_id',user.id).not('city_id','in','('+rows.map(r=>r.city_id).join(',')+')');
+  return null;
+}
+async function loadWorld(){
+  const {data,error}=await sb.from('world_cities').select('*').neq('user_id',user.id);
+  if(error){ console.error(error); return false; }
+  const sig=JSON.stringify(data);
+  if(sig===worldRemoteSig) return false;
+  worldRemoteSig=sig;
+  state.otherCities=state.otherCities.filter(c=>!c.remote);
+  Object.keys(state.alliances).forEach(k=>{ if(state.alliances[k].remote) delete state.alliances[k]; });
+  const snapTaken=[...START_TAKEN], snapId=townIdCounter;
+  data.forEach(r=>{
+    const aid='p_'+r.user_id.slice(0,8), cid='u'+r.user_id.slice(0,8)+'_'+r.city_id;
+    let al=state.alliances[aid];
+    if(!al) al=state.alliances[aid]={id:aid,name:r.alliance_name||r.player_id,ticker:r.ticker||'???',color:r.color||'#888888',isPlayer:false,remote:true,desc:'',diplomacy:{},members:[]};
+    const c=makeTown(cid,r.name,r.x,r.y,false,aid);
+    c.towns=(r.towns||[]).map((t,i)=>({id:'rt_'+cid+'_'+i,cityId:cid,name:t.n,x:t.x,y:t.y,est:t.est||0,plots:Array(7).fill(null),constructionQueue:[],jets:0,jetFuel:0,wingFuel:0,remote:true}));
+    c.remote=true; c.ownerName=r.player_id; c.maxDef=c.defense=500;
+    al.members.push(cid);
+    state.otherCities.push(c);
+  });
+  START_TAKEN.clear(); snapTaken.forEach(k=>START_TAKEN.add(k)); townIdCounter=snapId;
+  return true;
+}
+async function poll(){
+  if(!user||!loaded||document.hidden) return;
+  const changed=await loadWorld();
+  if(changed&&!document.getElementById('alliance-desc-editor')) origRenderAll();
+}
 
 // Every change in the game already calls renderAll(), so hook saving there.
 const origRenderAll=renderAll;
