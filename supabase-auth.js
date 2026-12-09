@@ -157,11 +157,19 @@ function allianceToWorldRow(a){
     recruit_msg:a.recruitMsg||'', roles:a.roles||[], member_roles:a.memberRoles||{}, pending_invites:a.pendingInvites||[], diplomacy:a.diplomacy||{}, is_ai:false, updated_at:new Date().toISOString() };
 }
 async function publishMyWorld(){
-  if(!user||!loaded) return;
+  if(!user||!loaded) return null;
   const rows=state.cities.map(cityToWorldRow);
-  if(rows.length) await sb.from('world_cities').upsert(rows,{onConflict:'id'});
+  if(rows.length){
+    const {error}=await sb.from('world_cities').upsert(rows,{onConflict:'id'});
+    if(error){ console.error('publish world_cities error:',error); return error; }
+  }
   const al=state.playerAllianceId?state.alliances[state.playerAllianceId]:null;
-  if(al&&al.isPlayer&&(!al.ownerUserId||al.ownerUserId===user.id)){ al.ownerUserId=user.id; await sb.from('world_alliances').upsert(allianceToWorldRow(al),{onConflict:'id'}); }
+  if(al&&al.isPlayer&&(!al.ownerUserId||al.ownerUserId===user.id)){
+    al.ownerUserId=user.id;
+    const {error}=await sb.from('world_alliances').upsert(allianceToWorldRow(al),{onConflict:'id'});
+    if(error){ console.error('publish world_alliances error:',error); return error; }
+  }
+  return null;
 }
 function ensureRefugeeCapital(existing){
   if(state.cities.length>0) return;
@@ -236,7 +244,9 @@ async function processWorldEvents(){
 
 async function syncWorldFromSupabase(redraw){
   if(!user||!loaded) return;
-  const [{data:alRows},{data:cityRows}]=await Promise.all([sb.from('world_alliances').select('*'), sb.from('world_cities').select('*').eq('destroyed',false)]);
+  const [{data:alRows,error:alErr},{data:cityRows,error:cityErr}]=await Promise.all([sb.from('world_alliances').select('*'), sb.from('world_cities').select('*').eq('destroyed',false)]);
+  if(alErr) console.error('sync world_alliances error:',alErr);
+  if(cityErr) console.error('sync world_cities error:',cityErr);
   const playerIds=new Set();
   if(alRows){
     const serverIds=new Set(alRows.map(a=>a.id));
@@ -265,7 +275,12 @@ async function syncWorldFromSupabase(redraw){
     state.otherCities=[...aiCities,...remote];
     const wc=$('chip-world'); if(wc) wc.textContent=`(${Math.max(1,playerIds.size)} players)`;
   }
-  if(redraw) origRenderAll();
+  if(redraw){
+    const ae=document.activeElement;
+    const typing=ae&&(/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)||ae.isContentEditable);
+    if(typing){ renderTopBar(); renderMap(); renderLogs(); }
+    else origRenderAll();
+  }
 }
 async function syncAllWorld(manual){
   const hadEv=await processWorldEvents();
@@ -302,6 +317,7 @@ window.MP={
     const newId='al_'+user.id.replace(/-/g,'').slice(0,10)+'_'+Date.now().toString(36).slice(-3);
     const {data,error}=await sb.rpc('mp_alliance_action',{p_alliance_id:newId,p_action:'create_alliance',p_payload:{name,ticker,color,old_alliance_id:state.playerAllianceId}});
     if(error||!data?.ok){ alert(data?.error||error?.message||'Could not create alliance.'); return false; }
+    state.alliances[newId]={id:newId,ownerUserId:user.id,name,ticker,color,isPlayer:true,desc:'',recruitOpen:true,recruitMsg:'Open!',pendingInvites:[],diplomacy:{},members:state.cities.map(c=>c.id),roles:[{id:'r1',name:'Founder',perms:{invite:true,diplo:true,kick:true,manage:true}},{id:'r2',name:'Officer',perms:{invite:true,diplo:true,kick:false,manage:false}},{id:'r3',name:'Member',perms:{invite:false,diplo:false,kick:false,manage:false}}],memberRoles:{[playerId]:'r1'}};
     state.playerAllianceId=newId; state.playerRoles=['r1']; state.cities.forEach(c=>c.allianceId=newId);
     addLog(`Founded alliance [${ticker}] ${name}.`,'green');
     await publishMyWorld(); await syncAllWorld(false); await saveNow(); return true;
@@ -316,11 +332,16 @@ window.MP={
     if(!fromKick) addLog('Left your alliance. You are now independent.','gold');
     await publishMyWorld(); await syncAllWorld(false); await saveNow();
   },
-  async diplomacyAction(action,payload){ if(user&&loaded&&state.playerAllianceId) await sb.rpc('mp_alliance_action',{p_alliance_id:state.playerAllianceId,p_action:action,p_payload:payload}); },
+  async diplomacyAction(action,payload){
+    if(!user||!loaded||!state.playerAllianceId) return;
+    const {error}=await sb.rpc('mp_alliance_action',{p_alliance_id:state.playerAllianceId,p_action:action,p_payload:payload});
+    if(error){ console.error('diplomacyAction error:',error); addLog('Multiplayer diplomacy error: '+error.message,'red'); }
+  },
   async combatAction(kind,targetCity,extra){
     if(!user||!loaded||!targetCity||(!targetCity.remote&&!targetCity.isRemotePlayer)) return;
     const ts={}; for(const k in targetCity.troops) ts[k]=targetCity.troops[k].count||0;
-    await sb.rpc('mp_combat_action',{p_target_city_id:targetCity.id,p_new_defense:Math.max(0,Math.floor(targetCity.defense||0)),p_new_troops:ts,p_new_resources:targetCity.resources||{},p_destroyed:kind==='ruin',p_new_owner_id:kind==='capture'?user.id:null,p_new_owner_name:kind==='capture'?playerId:null,p_new_alliance_id:kind==='capture'?state.playerAllianceId:null,p_event_kind:kind,p_event_payload:Object.assign({newDefense:Math.floor(targetCity.defense||0)},extra||{})});
+    const {error}=await sb.rpc('mp_combat_action',{p_target_city_id:targetCity.id,p_new_defense:Math.max(0,Math.floor(targetCity.defense||0)),p_new_troops:ts,p_new_resources:targetCity.resources||{},p_destroyed:kind==='ruin',p_new_owner_id:kind==='capture'?user.id:null,p_new_owner_name:kind==='capture'?playerId:null,p_new_alliance_id:kind==='capture'?state.playerAllianceId:null,p_event_kind:kind,p_event_payload:Object.assign({cityId:targetCity.id,newDefense:Math.floor(targetCity.defense||0)},extra||{})});
+    if(error){ console.error('combatAction error:',error); addLog('Multiplayer combat error: '+error.message,'red'); }
     if(kind==='capture') await publishMyWorld();
   }
 };
@@ -367,11 +388,14 @@ async function begin(u,isNew){
     state.logs=[{turn:1,msg:`Welcome ${playerId}! Your capital "${cap.name}" spawned at (${cap.x}, ${cap.y}) with ${cap.towns.length} province towns. Open the Alliance tab to create or join an alliance.`,type:'gold'}];
   } else if(state.playerAllianceId==='you'){
     delete state.alliances.you;
-    state.playerAllianceId=null; state.playerRoles=[];
-    state.cities.forEach((c,i)=>{ c.allianceId=null; if(i===0) c.isCapital=true; if(c.id==='c1') c.id='wc_'+u.id.slice(0,8)+'_1'; });
+    state.playerAllianceId=null; state.playerRoles=[]; state.showDots=true;
+    state.cities.forEach((c,i)=>{ c.allianceId=null; if(i===0) c.isCapital=true; });
   }
+  state.cities.forEach((c,i)=>{ if(!c.id||/^c\d+$/.test(c.id)) c.id='wc_'+u.id.slice(0,8)+'_'+(i+1); });
+  syncDotsBtn();
 
-  loaded=true; await processWorldEvents(); await publishMyWorld(); await syncWorldFromSupabase(false); await saveNow();
+  loaded=true; await processWorldEvents(); const pubErr=await publishMyWorld(); await syncWorldFromSupabase(false); await saveNow();
+  if(pubErr) addLog('Multiplayer sync failed ('+pubErr.message+'). Run the updated schema.sql in Supabase.','red');
   $('chip-name').textContent=playerId; chip.style.display='flex'; status('Saved'); ov.style.display='none'; state.mapView.initialized=false; origRenderAll();
 
   try{
@@ -387,8 +411,9 @@ async function saveNow(){
   if(!user||!loaded) return; if(saving){ again=true; return; }
   saving=true; status('Saving...');
   const snap=snapshot();
-  const [{error}]=await Promise.all([sb.from('game_saves').upsert({user_id:user.id,state:snap,turn:snap.turn,updated_at:new Date().toISOString()},{onConflict:'user_id'}), publishMyWorld()]);
-  saving=false; status(error?'Save failed!':'Saved'); if(error) console.error(error); if(again){ again=false; saveNow(); }
+  const [{error},pubErr]=await Promise.all([sb.from('game_saves').upsert({user_id:user.id,state:snap,turn:snap.turn,updated_at:new Date().toISOString()},{onConflict:'user_id'}), publishMyWorld()]);
+  const anyErr=error||pubErr;
+  saving=false; status(anyErr?'Save failed!':'Saved'); if(anyErr) console.error(anyErr); if(again){ again=false; saveNow(); }
 }
 function scheduleSave(){ if(!loaded) return; status('Unsaved...'); clearTimeout(timer); timer=setTimeout(()=>{ timer=null; saveNow(); },1200); }
 const origRenderAll=renderAll; renderAll=function(){ origRenderAll(); scheduleSave(); };
