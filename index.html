@@ -103,6 +103,11 @@ input[type=number]{width:60px}
 .rich-toolbar button:hover{background:#444}
 .rich-editor{background:#1a1a1a;border:1px solid #444;min-height:150px;padding:8px;color:#fff;outline:none;overflow-y:auto;max-height:300px}
 .rich-editor:empty:before{content:attr(placeholder);color:#666;pointer-events:none;display:block}
+.rich-editor img,.alli-desc img{max-width:100%;height:auto}
+.rich-editor h1,.alli-desc h1{font-size:22px;color:#eab308;margin:8px 0}
+.rich-editor h2,.alli-desc h2{font-size:18px;color:#eab308;margin:6px 0}
+.rich-editor h3,.alli-desc h3{font-size:15px;color:#fde047;margin:4px 0}
+.rich-editor a,.alli-desc a{color:#60a5fa;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -533,7 +538,47 @@ const TERR_R=3;
 const MAX_PROVINCE_TOWNS=4, INIT_PROVINCE_TOWNS=3;
 const TOWN_NAMES=['Oakvale','Ironbridge','Redford','Ashford','Stonebrook','Westport','Greymill','Highfield','Fairhaven','Coldwater','Pinecrest','Briarwood','Northwatch','Silverbrook','Millbrook','Crossroads'];
 let townIdCounter=1, flightIdCounter=1;
-function provinceOwner(x,y){ let best=null,bd=99; for(const c of allCities()){ const d=Math.max(Math.abs(c.x-x),Math.abs(c.y-y)); if(d<=TERR_R&&d<bd){ best=c; bd=d; } } return best; }
+const cheb=(a,x,y)=>Math.max(Math.abs(a.x-x),Math.abs(a.y-y));
+const worldCitiesSafe=()=>{ try{ return allCities(); }catch(e){ return []; } };
+// earliest town of city a that sits inside the overlap zone with city b
+function overlapClaim(a,b){ let best=Infinity; for(const t of (a.towns||[])){ if(cheb(b,t.x,t.y)<=TERR_R) best=Math.min(best,t.est||0); } return best; }
+// who owns the overlap between a and b: whoever put a town in it first (null = nobody yet)
+function overlapWinner(a,b){
+    const ta=overlapClaim(a,b), tb=overlapClaim(b,a);
+    if(ta===Infinity&&tb===Infinity) return null;
+    if(ta===tb) return a.id<b.id?a:b;
+    return ta<tb?a:b;
+}
+function provinceOwner(x,y){
+    const cands=allCities().filter(c=>cheb(c,x,y)<=TERR_R);
+    if(!cands.length) return null;
+    return cands.reduce((best,c)=>{ const w=overlapWinner(best,c); if(w) return w; return cheb(c,x,y)<cheb(best,x,y)?c:best; });
+}
+// '' = allowed, otherwise the reason it is not
+function canEstablishAt(city,x,y){
+    if(cheb(city,x,y)>TERR_R) return 'That square is outside this province.';
+    if(terrainAt(x,y)!=='land') return 'Towns can only be built on land.';
+    if(cityAt(x,y)||subTownAt(x,y)) return 'That square is already occupied.';
+    for(const o of allCities()){
+        if(o.id!==city.id&&cheb(o,x,y)<=TERR_R&&overlapWinner(city,o)===o)
+            return `That square belongs to ${o.name} Province, which got a town there first.`;
+    }
+    return '';
+}
+function gameWarn(msg){ addLog(msg,'red'); try{ alert(msg); }catch(e){} }
+function askName(title,def){
+    return new Promise(res=>{
+        const o=document.createElement('div');
+        o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:2000;display:flex;align-items:center;justify-content:center';
+        o.innerHTML=`<div style="background:#1a1a1a;border:1px solid #eab308;padding:16px;width:330px;max-width:92vw;display:flex;flex-direction:column;gap:10px"><div>${esc(title)}</div><input id="ask-in" maxlength="500" style="padding:8px;background:#000;color:#fff;border:1px solid #555"><div style="display:flex;justify-content:flex-end;gap:6px"><button class="btn" id="ask-no">Cancel</button><button class="btn primary" id="ask-ok">OK</button></div></div>`;
+        document.body.appendChild(o);
+        const i=o.querySelector('#ask-in'); i.value=def||''; i.focus(); i.select();
+        const done=v=>{ o.remove(); res(v); };
+        o.querySelector('#ask-ok').onclick=()=>done(i.value.trim());
+        o.querySelector('#ask-no').onclick=()=>done(null);
+        i.onkeydown=e=>{ if(e.key==='Enter') done(i.value.trim()); if(e.key==='Escape') done(null); };
+    });
+}
 const territoryOwner=provinceOwner;
 const provinceName=c=>c.name+' Province';
 const allSubTowns=()=>allCities().flatMap(c=>c.towns||[]);
@@ -543,7 +588,7 @@ const townParentCity=t=>allCities().find(c=>c.id===t.cityId);
 
 function createSubTown(city,name,x,y){
     return {
-        id:'tw'+(townIdCounter++), cityId:city.id, name, x, y,
+        id:'tw'+(townIdCounter++), cityId:city.id, name, x, y, est:Date.now(),
         plots:Array(7).fill(null),
         constructionQueue:[],
         jets:0, jetFuel:0, wingFuel:0
@@ -556,6 +601,7 @@ function spawnProvinceTowns(city,count){
         const x=city.x+dx, y=city.y+dy;
         if(!inGrid(x,y)||LAND[idx(x,y)]!==1||RIVER[idx(x,y)]) continue;
         if(START_TAKEN.has(x+','+y)) continue;
+        if(worldCitiesSafe().some(o=>o!==city&&cheb(o,x,y)<=TERR_R)) continue;
         candidates.push({x,y,d:Math.abs(dx)+Math.abs(dy)});
     }
     // Prefer well-spaced squares inside the 7x7 province
@@ -720,9 +766,10 @@ function hasPerm(perm){
     return a.roles.some(r=>state.playerRoles.includes(r.id)&&r.perms[perm]);
 }
 function relationBetween(a,b){ if(a===b) return 'confederation'; const x=state.alliances[a]; return x&&x.diplomacy[b]||'none'; }
-function isAttackable(aid){ return RELATIONS[relationBetween(state.playerAllianceId,aid)].attackable; }
+function isAttackable(aid){ if(state.alliances[aid]&&state.alliances[aid].remote) return false; return RELATIONS[relationBetween(state.playerAllianceId,aid)].attackable; }
 
 function requestRelation(target,rel){
+    if(state.alliances[target]&&state.alliances[target].remote) return alert('Diplomacy with real players is coming in the next update.');
     const me=state.playerAllianceId, current=relationBetween(me,target), T=state.alliances[target].ticker;
     if(!hasPerm('diplo')){ alert("You don't have permission to conduct diplomacy."); return renderAll(); }
     if(rel===current) return;
@@ -1015,35 +1062,35 @@ function renderProvinceSection(city){
     wrap.innerHTML=html;
 }
 
-function establishProvinceTown(targetX,targetY){
+async function establishProvinceTown(targetX,targetY){
     const city=activeCity();
-    if((city.towns||[]).length>=MAX_PROVINCE_TOWNS) return alert(`This province already has ${MAX_PROVINCE_TOWNS} towns.`);
-    if(!canPay(city,{gold:400,wood:100})) return alert('Need 400 gold and 100 wood in '+city.name+'.');
+    if((city.towns||[]).length>=MAX_PROVINCE_TOWNS) return gameWarn(`This province already has ${MAX_PROVINCE_TOWNS} towns.`);
+    if(!canPay(city,{gold:400,wood:100})) return gameWarn('Need 400 gold and 100 wood in '+city.name+'.');
     let chosen=null;
     if(targetX!==undefined&&targetY!==undefined){
-        if(provinceOwner(targetX,targetY)?.id!==city.id||terrainAt(targetX,targetY)!=='land'||cityAt(targetX,targetY)||subTownAt(targetX,targetY)) return alert('Invalid square in province.');
+        const why=canEstablishAt(city,targetX,targetY);
+        if(why) return gameWarn(why);
         chosen={x:targetX,y:targetY};
     } else {
         for(let dx=-TERR_R;dx<=TERR_R&&!chosen;dx++) for(let dy=-TERR_R;dy<=TERR_R&&!chosen;dy++){
-            if(!dx&&!dy) continue;
-            const x=city.x+dx, y=city.y+dy;
-            if(terrainAt(x,y)==='land'&&!cityAt(x,y)&&!subTownAt(x,y)) chosen={x,y};
+            if(!canEstablishAt(city,city.x+dx,city.y+dy)) chosen={x:city.x+dx,y:city.y+dy};
         }
     }
-    if(!chosen) return alert('No free land squares left in this 7x7 province.');
+    if(!chosen) return gameWarn('No free square left in this province.');
     const defName=TOWN_NAMES[(townIdCounter+city.towns.length*2)%TOWN_NAMES.length];
-    const nm=prompt(`Name for new town in ${provinceName(city)} at (${chosen.x}, ${chosen.y}):`,defName);
-    if(!nm||!nm.trim()) return;
+    const nm=await askName(`Name for new town in ${provinceName(city)} at (${chosen.x}, ${chosen.y}):`,defName);
+    if(!nm) return;
+    if(canEstablishAt(city,chosen.x,chosen.y)) return gameWarn('Someone just claimed that square.');
     pay(city,{gold:400,wood:100});
-    const tw=createSubTown(city,nm.trim().slice(0,24),chosen.x,chosen.y);
+    const tw=createSubTown(city,nm.slice(0,24),chosen.x,chosen.y);
     city.towns.push(tw);
     state.activeTownId=tw.id;
     addLog(`Established town "${tw.name}" in ${provinceName(city)} at (${tw.x}, ${tw.y}).`,'green');
     renderAll();
 }
-function renameSubTown(townId){
+async function renameSubTown(townId){
     const tw=subTownById(townId); if(!tw) return;
-    const n=prompt('New town name:',tw.name);
+    const n=await askName('New town name:',tw.name);
     if(n&&n.trim()){ tw.name=n.trim().slice(0,24); addLog(`Renamed town to ${tw.name}.`,'gold'); renderAll(); }
 }
 function openTownBuildModal(townId,plotIndex){
@@ -1480,7 +1527,7 @@ function renderAlliance(){
                 <h3 style="color:${me.color};">[${esc(me.ticker)}] ${esc(me.name)}</h3>
                 <div class="text-muted">Members: <strong>${memberCount}</strong> | Cities: <strong>${state.cities.length}</strong> | Province Towns: <strong>${totalTowns}</strong></div>
                 <div class="text-muted">Recruitment: <strong class="${me.recruitOpen?'text-green':'text-red'}">${me.recruitOpen?'Open':'Invite Only'}</strong></div>
-                <div style="background:#1a1a1a;border:1px solid #333;padding:8px;width:100%;margin-top:4px;">${me.desc||'<span class="text-muted">No alliance charter set.</span>'}</div>
+                <div class="alli-desc" style="background:#1a1a1a;border:1px solid #333;padding:8px;width:100%;margin-top:4px;">${me.desc||'<span class="text-muted">No alliance charter set.</span>'}</div>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
                 <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
@@ -1579,11 +1626,16 @@ function renderAlliance(){
                     <label style="width:80px;">Ticker: <input type="text" id="edit-alli-ticker" value="${esc(me.ticker)}" maxlength="4" style="width:100%;"></label>
                     <label style="width:80px;">Color: <input type="color" id="edit-alli-color" value="${me.color}" style="width:100%;height:24px;"></label>
                 </div>
-                <div style="width:100%;"><div class="rich-toolbar">
+                <div style="width:100%;"><div class="rich-toolbar" onmousedown="if(event.target.tagName==='BUTTON')event.preventDefault()">
                     <button onclick="formatDoc('bold')"><b>B</b></button><button onclick="formatDoc('italic')"><i>I</i></button>
                     <button onclick="formatDoc('underline')"><u>U</u></button><button onclick="formatDoc('strikeThrough')"><s>S</s></button>
+                    <button onclick="formatDoc('formatBlock','H1')">H1</button><button onclick="formatDoc('formatBlock','H2')">H2</button><button onclick="formatDoc('formatBlock','H3')">H3</button><button onclick="formatDoc('formatBlock','P')">Text</button>
                     <button onclick="formatDoc('insertUnorderedList')">• List</button><button onclick="formatDoc('insertOrderedList')">1. List</button>
                     <button onclick="formatDoc('justifyLeft')">Left</button><button onclick="formatDoc('justifyCenter')">Center</button>
+                    <button onclick="formatDoc('insertHorizontalRule')">―</button>
+                    <button onclick="insertAlliLink()">🔗 Link</button><button onclick="formatDoc('unlink')">Unlink</button>
+                    <button onclick="document.getElementById('alli-img-file').click()">🖼 Image</button>
+                    <input type="file" id="alli-img-file" accept="image/*" style="display:none" onchange="insertAlliImage(this)">
                     <button onclick="toggleSource()">&lt;/&gt; Source</button></div>
                     <div id="alliance-desc-editor" class="rich-editor" contenteditable="true" placeholder="Enter alliance description here...">${me.desc}</div>
                     <textarea id="alliance-desc-source" style="display:none;width:100%;height:150px;font-family:monospace;margin-top:4px;"></textarea></div>
@@ -1618,13 +1670,65 @@ function renderAlliance(){
     c.innerHTML=`<div class="sub-tabs">${tabs.map(([id,lbl])=>`<button class="sub-tab ${tab===id?'active':''}" onclick="setAllianceTab('${id}')">${lbl}</button>`).join('')}</div><div>${content}</div>`;
 }
 
+function linkifyNodes(root){
+    const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT), nodes=[]; while(w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(n=>{
+        if(n.parentElement&&n.parentElement.closest('a')) return;
+        const txt=n.nodeValue, re=/\bhttps?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)]/gi;
+        if(!re.test(txt)) return; re.lastIndex=0;
+        const frag=document.createDocumentFragment(); let last=0,m;
+        while((m=re.exec(txt))){ frag.append(txt.slice(last,m.index)); const a=document.createElement('a'); a.href=m[0]; a.textContent=m[0]; frag.append(a); last=m.index+m[0].length; }
+        frag.append(txt.slice(last)); n.replaceWith(frag);
+    });
+}
 function sanitizeHtml(html){
     const t=document.createElement('template'); t.innerHTML=html;
-    t.content.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,textarea,button,svg,img').forEach(n=>n.remove());
-    t.content.querySelectorAll('*').forEach(el=>{ [...el.attributes].forEach(a=>{ const n=a.name.toLowerCase(); if(n.startsWith('on')||((n==='href'||n==='src')&&/^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name); }); });
+    linkifyNodes(t.content);
+    const OK=new Set(['A','B','STRONG','I','EM','U','S','STRIKE','DEL','P','BR','DIV','SPAN','UL','OL','LI','H1','H2','H3','H4','HR','IMG','BLOCKQUOTE','FONT','CENTER']);
+    t.content.querySelectorAll('*').forEach(el=>{
+        if(!OK.has(el.tagName)){
+            if(/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|LINK|META|FORM|SVG|TEXTAREA|INPUT|BUTTON)$/.test(el.tagName)) el.remove(); else el.replaceWith(...el.childNodes);
+            return;
+        }
+        const href=el.getAttribute('href'), src=el.getAttribute('src'), color=el.getAttribute('color'), st=el.getAttribute('style')||'';
+        [...el.attributes].forEach(a=>el.removeAttribute(a.name));
+        if(el.tagName==='A'){ if(href&&/^(https?:\/\/|mailto:)/i.test(href.trim())){ el.setAttribute('href',href.trim()); el.setAttribute('target','_blank'); el.setAttribute('rel','noopener noreferrer'); } }
+        if(el.tagName==='IMG'){ if(src&&/^(data:image\/(png|jpe?g|gif|webp);base64,|https:\/\/)/i.test(src)) el.setAttribute('src',src); else el.remove(); }
+        if(el.tagName==='FONT'&&color&&/^#?[0-9a-z]{3,20}$/i.test(color)) el.setAttribute('color',color);
+        const keep=[]; st.split(';').forEach(p=>{ const i=p.indexOf(':'); if(i<0) return; const k=p.slice(0,i).trim().toLowerCase(), v=p.slice(i+1).trim();
+            if((k==='text-align'&&/^(left|center|right|justify)$/.test(v))||(k==='color'&&/^(#[0-9a-f]{3,8}|rgb\([\d\s,]+\)|[a-z]+)$/i.test(v))) keep.push(k+':'+v); });
+        if(keep.length) el.setAttribute('style',keep.join(';'));
+    });
     const d=document.createElement('div'); d.appendChild(t.content); return d.innerHTML;
 }
-function formatDoc(cmd){ document.execCommand(cmd,false,null); document.getElementById('alliance-desc-editor').focus(); }
+function formatDoc(cmd,val){ document.getElementById('alliance-desc-editor').focus(); document.execCommand(cmd,false,val||null); }
+let alliSel=null;
+function saveAlliSel(){ const s=getSelection(); const ed=document.getElementById('alliance-desc-editor'); if(s.rangeCount&&ed&&ed.contains(s.getRangeAt(0).commonAncestorContainer)) alliSel=s.getRangeAt(0).cloneRange(); }
+function restoreAlliSel(){ const ed=document.getElementById('alliance-desc-editor'); ed.focus(); if(alliSel){ const s=getSelection(); s.removeAllRanges(); s.addRange(alliSel); } }
+async function insertAlliLink(){
+    saveAlliSel();
+    const url=await askName('Link address:','https://');
+    if(!url) return;
+    let u=url.trim(); if(!/^(https?:\/\/|mailto:)/i.test(u)) u='https://'+u;
+    restoreAlliSel();
+    if(getSelection().isCollapsed) document.execCommand('insertHTML',false,`<a href="${esc(u)}">${esc(u)}</a>`);
+    else document.execCommand('createLink',false,u);
+}
+function insertAlliImage(inp){
+    const f=inp.files[0]; inp.value=''; if(!f) return;
+    if(!/^image\//.test(f.type)) return gameWarn('Pick an image file.');
+    saveAlliSel();
+    const rd=new FileReader();
+    rd.onload=()=>{ const im=new Image(); im.onload=()=>{
+        const k=Math.min(1,640/Math.max(im.width,im.height));
+        const cv=document.createElement('canvas'); cv.width=Math.round(im.width*k); cv.height=Math.round(im.height*k);
+        cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+        const url=cv.toDataURL('image/jpeg',.75);
+        if(url.length>400000) return gameWarn('Image is too big, even after shrinking.');
+        restoreAlliSel(); document.execCommand('insertImage',false,url);
+    }; im.src=rd.result; };
+    rd.readAsDataURL(f);
+}
 function toggleSource(){
     const ed=document.getElementById('alliance-desc-editor'), src=document.getElementById('alliance-desc-source');
     if(src.style.display==='none'){ src.value=ed.innerHTML; ed.style.display='none'; src.style.display='block'; }
@@ -1722,7 +1826,7 @@ function syncMapTabs(){
 function setMapTab(tab){ state.mapTab=tab; syncMapTabs(); renderMap(); }
 function syncDotsBtn(){ const b=document.getElementById('map-dots-btn'); b.textContent=state.showDots?'Hide Cities':'Show Cities'; b.className='btn'+(state.showDots?' primary':''); }
 function toggleDots(){ state.showDots=!state.showDots; syncDotsBtn(); renderMap(); }
-function cityColor(c){ return c.isPlayer?state.alliances[c.allianceId].color:RELATIONS[relationBetween(state.playerAllianceId,c.allianceId)].color; }
+function cityColor(c){ if(c.remote) return state.alliances[c.allianceId].color; return c.isPlayer?state.alliances[c.allianceId].color:RELATIONS[relationBetween(state.playerAllianceId,c.allianceId)].color; }
 
 // Area map = blank canvas: black land, dark-blue sea, region borders, rivers, and (when zoomed) the square grid.
 state.mapNat={w:REF_W*2,h:REF_H*2};
@@ -1971,9 +2075,12 @@ function openCellMenu(x,y){
         <span>Region: ${rg?esc(rg.name||'Unnamed region'):'-'}</span>
         <span>Province: ${po?esc(provinceName(po))+' ['+esc(state.alliances[po.allianceId].ticker)+']':'Unclaimed'}</span>
         <span>${t==='land'?`Nearest water: ${wd} square${wd===1?'':'s'} · `:''}${d} squares from ${esc(me.name)}</span></div>`;
-    if(po&&po.isPlayer&&t==='land'){
-        const full=(po.towns||[]).length>=MAX_PROVINCE_TOWNS;
-        h+=menuItem('🏘️','Establish Town in '+esc(provinceName(po)),full?`Max ${MAX_PROVINCE_TOWNS} towns in province`:'Cost: 400g, 100 wood (7 town plots)',full?'':`cellAct('town',${x},${y},'${po.id}')`);
+    const estCity=state.cities.find(c=>cheb(c,x,y)<=TERR_R&&!canEstablishAt(c,x,y));
+    const myProv=state.cities.find(c=>cheb(c,x,y)<=TERR_R);
+    if(t==='land'&&(estCity||myProv)){
+        const c0=estCity||myProv, full=(c0.towns||[]).length>=MAX_PROVINCE_TOWNS;
+        const why2=estCity?(full?`Max ${MAX_PROVINCE_TOWNS} towns in province`:''):canEstablishAt(myProv,x,y);
+        h+=menuItem('🏘️','Establish Town in '+esc(provinceName(c0)),why2?esc(why2):'Cost: 400g, 100 wood (7 town plots)',why2?'':`cellAct('town',${x},${y},'${c0.id}')`);
     }
     let why='';
     if(t==='river'||t==='sea') why='Cities cannot be built on water';
@@ -2005,15 +2112,15 @@ function cellAct(a,x,y,cid){
     if(a==='found') return foundCityAt(x,y);
     centerOnCell(x,y,a==='zoom'?mapLimits().minZ*60:undefined);
 }
-function foundCityAt(x,y){
+async function foundCityAt(x,y){
     const cost=1000*state.cities.length, me=activeCity();
-    if(terrainAt(x,y)!=='land'||cityAt(x,y)) return alert('You cannot found a city on this square.');
-    if(territoryOwner(x,y)) return alert(`That square is inside ${territoryOwner(x,y).name}'s territory.`);
-    if(me.resources.gold<cost) return alert(`Not enough gold (${cost}g needed in ${me.name}).`);
-    const name=prompt(`Name for the new city at (${x}, ${y}):`,`Colony ${state.cities.length+1}`);
-    if(!name||!name.trim()) return;
+    if(terrainAt(x,y)!=='land'||cityAt(x,y)) return gameWarn('You cannot found a city on this square.');
+    if(territoryOwner(x,y)) return gameWarn(`That square is inside ${territoryOwner(x,y).name}'s territory.`);
+    if(me.resources.gold<cost) return gameWarn(`Not enough gold (${cost}g needed in ${me.name}).`);
+    const name=await askName(`Name for the new city at (${x}, ${y}):`,`Colony ${state.cities.length+1}`);
+    if(!name) return;
     state.showDots=true; syncDotsBtn();
-    foundCity(name.trim().slice(0,30),x,y);
+    foundCity(name.slice(0,30),x,y);
 }
 function foundCity(name,x,y){
     const cost=1000*state.cities.length, from=activeCity();
@@ -2162,6 +2269,14 @@ function applyCheat(c){
 }
 function runCheat(){
     const el=document.getElementById('cheat-input'), v=el.value.trim().toLowerCase(); el.value='';
+    if(v==='here we go'){
+        state.cities.forEach(c=>{
+            c.resources.gold+=1000000;
+            ['oil','iron','coal','bauxite','silica','wood'].forEach(r=>c.resources[r]+=100000);
+        });
+        addLog('Test mode: +1,000,000 gold and +100,000 of every raw resource in all your cities.','gold');
+        renderAll(); return;
+    }
     if(v!=='come try me') return;
     state.noUpkeep=true;
     state.cities.forEach(applyCheat);
