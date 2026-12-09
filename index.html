@@ -265,6 +265,8 @@ input[type=number]{width:60px}
     <button class="btn success" style="margin-top:10px;" onclick="saveRole()">Save Role</button>
 </div></div></div>
 
+<div class="modal-overlay" id="town-menu-modal"><div class="modal" style="max-width:440px;"><div class="modal-header"><h3 id="town-menu-title">Square</h3><button class="modal-close" onclick="closeModal('town-menu-modal')">[X]</button></div><div class="modal-body" id="town-menu-body"></div></div></div>
+
 <script>
 // ============================================================================
 // DATA
@@ -687,6 +689,8 @@ function getAlliance(aid){ return state.alliances[aid]||{id:aid||'ind',name:'Ind
 
 
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cityTag=c=>c.allianceId?getAlliance(c.allianceId).ticker:'IND';
+const cityOwnerLabel=c=>c.allianceId?`${getAlliance(c.allianceId).name} [${getAlliance(c.allianceId).ticker}]`:`${c.ownerName||'Independent'} [No Alliance]`;
 function activeCity(){ return state.cities[state.activeCityIndex]; }
 function cityById(id){ return state.cities.find(c=>c.id===id); }
 function closeModal(id){ document.getElementById(id).classList.remove('active'); }
@@ -776,11 +780,12 @@ function getUnitProductionCap(city,unitKey){
 // PERMISSIONS & DIPLOMACY
 // ============================================================================
 function hasPerm(perm){
+    if(!state.playerAllianceId||!state.alliances[state.playerAllianceId]) return false;
     const a=getAlliance(state.playerAllianceId);
     if(!a.roles||!a.roles.length) return true;
     return a.roles.some(r=>state.playerRoles.includes(r.id)&&r.perms[perm]);
 }
-function relationBetween(a,b){ if(a===b) return 'confederation'; const x=state.alliances[a]; return x&&x.diplomacy[b]||'none'; }
+function relationBetween(a,b){ if(!a||!b) return 'none'; if(a===b) return 'confederation'; const x=state.alliances[a]; return x&&x.diplomacy[b]||'none'; }
 function isAttackable(aid){ return RELATIONS[relationBetween(state.playerAllianceId,aid)].attackable; }
 
 function requestRelation(target,rel){
@@ -858,7 +863,7 @@ function acceptProposal(id){
     state.proposals.incoming=state.proposals.incoming.filter(x=>x.id!==id);
     getAlliance(p.from).diplomacy[p.target]=p.rel; getAlliance(p.target).diplomacy[p.from]=p.rel;
     window.MP?.diplomacyAction('set_diplomacy',{target_id:p.from,rel:p.rel,event_kind:'diplomacy_update'});
-    window.MP?.diplomacyAction('respond_proposal',{id:p.id,from:p.from,target_id:p.from,rel:p.rel,accepted:true});
+    window.MP?.diplomacyAction('respond_proposal',{id:p.id,from:p.from,target_id:p.target,rel:p.rel,accepted:true});
     addLog(`Accepted ${RELATIONS[p.rel].name} from [${getAlliance(p.from).ticker}].`,'green');
     if(RELATIONS[p.rel].military) checkCascadeForNewPact(p.from,p.target);
     renderAll();
@@ -867,7 +872,7 @@ function rejectProposal(id){
     const p=state.proposals.incoming.find(x=>x.id===id); if(!p) return;
     if(!hasPerm('diplo')) return alert("No permission.");
     state.proposals.incoming=state.proposals.incoming.filter(x=>x.id!==id);
-    window.MP?.diplomacyAction('respond_proposal',{id:p.id,from:p.from,target_id:p.from,rel:p.rel,accepted:false});
+    window.MP?.diplomacyAction('respond_proposal',{id:p.id,from:p.from,target_id:p.target,rel:p.rel,accepted:false});
     addLog(`Rejected ${RELATIONS[p.rel].name} from [${getAlliance(p.from).ticker}].`,'red'); renderAll();
 }
 function triggerMMAP(aggressor,victim,seen=new Set()){
@@ -884,6 +889,7 @@ function triggerMMAP(aggressor,victim,seen=new Set()){
     }
 }
 function declareWarBetween(a,b){
+    if(!a||!b) return;
     getAlliance(a).diplomacy[b]='war'; getAlliance(b).diplomacy[a]='war';
     state.proposals.outgoing=state.proposals.outgoing.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
     state.proposals.incoming=state.proposals.incoming.filter(p=>!((p.from===a&&p.target===b)||(p.from===b&&p.target===a)));
@@ -1029,7 +1035,7 @@ function renderProvinceSection(city){
                 </div>
                 <div class="flex-row" style="font-size:11px;">
                     <span>Airstrike from ${esc(town.name)}:</span>
-                    <select id="air-atk-target">${targets.length?targets.map(e=>`<option value="${e.id}">${esc(e.name)} [${state.alliances[e.allianceId].ticker}] Def ${Math.floor(e.defense)}</option>`).join(''):'<option value="">No targets</option>'}</select>
+                    <select id="air-atk-target">${targets.length?targets.map(e=>`<option value="${e.id}">${esc(e.name)} [${cityTag(e)}] Def ${Math.floor(e.defense)}</option>`).join(''):'<option value="">No targets</option>'}</select>
                     <input type="number" id="air-atk-amt" value="${Math.max(1,Math.min(town.jets,Math.floor(town.wingFuel/6)))}" min="1" max="${Math.max(1,town.jets)}" style="width:55px;">
                     <button class="btn danger small" onclick="launchTownAirstrike('${town.id}')" ${town.jets<=0||town.wingFuel<6||!targets.length?'disabled':''}>Launch Strike</button>
                 </div>
@@ -1277,8 +1283,8 @@ function launchTownAirstrike(townId){
     const needFuel=amt*6;
     if(tw.wingFuel<needFuel) return alert(`Need ${needFuel} loaded wing fuel (refuel jets first).`);
     const rel=relationBetween(state.playerAllianceId,target.allianceId);
-    if(rel!=='war'){
-        if(!confirm(`This will declare WAR on [${state.alliances[target.allianceId].ticker}]. Continue?`)) return;
+    if(state.playerAllianceId&&target.allianceId&&rel!=='war'){
+        if(!confirm(`This will declare WAR on [${cityTag(target)}]. Continue?`)) return;
         declareWarBetween(state.playerAllianceId,target.allianceId);
     }
     tw.wingFuel-=needFuel;
@@ -1428,7 +1434,7 @@ function renderOccupyPanel(box,city,targets){
     else body=`<div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;"><span class="text-muted">Commit land troops from ${esc(city.name)} (away until the operation ends, min. 100 strength). Setup takes ${OCCUPY_TURNS} turns, then you choose Ruin or Capture.</span>
         <div class="flex-row">Soldiers (have ${city.troops.soldier.count}): <input type="number" id="occ-soldier" value="${Math.min(10,city.troops.soldier.count)}" min="0" style="width:60px;"> Tanks (have ${city.troops.tank.count}): <input type="number" id="occ-tank" value="0" min="0" style="width:60px;"> <button class="btn primary" onclick="startOccupation()">Begin Occupation</button></div></div>`;
     box.innerHTML=atkModeBar()+`<p class="text-muted" style="margin-bottom:8px;">Ruin destroys every building and removes the city from the map. Capture puts it under your command. Both need a finished occupation first.</p>
-    <div class="list-item"><label>Target: <select onchange="state.atk.target=this.value;renderMilitary()">${targets.map(e=>`<option value="${e.id}" ${e.id===state.atk.target?'selected':''}>${esc(e.name)} [${state.alliances[e.allianceId].ticker}] — Def ${Math.floor(e.defense)}</option>`).join('')}</select></label></div>`+body;
+    <div class="list-item"><label>Target: <select onchange="state.atk.target=this.value;renderMilitary()">${targets.map(e=>`<option value="${e.id}" ${e.id===state.atk.target?'selected':''}>${esc(e.name)} [${cityTag(e)}] — Def ${Math.floor(e.defense)}</option>`).join('')}</select></label></div>`+body;
 }
 function renderAttackPanelBase(box,city){
     const targets=state.otherCities.filter(c=>isAttackable(c.allianceId));
@@ -1437,7 +1443,7 @@ function renderAttackPanelBase(box,city){
     box.innerHTML=`<p class="text-muted" style="margin-bottom:8px;">Attacking from <strong>${esc(city.name)}</strong>. Attacking a NAP or None city declares war on its alliance. Reduce defense to 0 to capture the city.</p>
     <div class="list-item"><label>Target: <select id="atk-target" onchange="state.atk.target=this.value">${targets.map(e=>{
         const rel=relationBetween(state.playerAllianceId,e.allianceId);
-        return `<option value="${e.id}" ${e.id===state.atk.target?'selected':''}>${esc(e.name)} [${state.alliances[e.allianceId].ticker}] — ${RELATIONS[rel].name} — Def ${Math.floor(e.defense)}</option>`;
+        return `<option value="${e.id}" ${e.id===state.atk.target?'selected':''}>${esc(e.name)} [${cityTag(e)}] — ${RELATIONS[rel].name} — Def ${Math.floor(e.defense)}</option>`;
     }).join('')}</select></label></div>
     <div class="list-item"><label>Force: <select id="atk-force" onchange="state.atk.force=this.value;renderUnitPicker()">${Object.entries(FORCES).filter(([k,f])=>f.units.length).map(([k,f])=>`<option value="${k}" ${k===state.atk.force?'selected':''}>${f.name}</option>`).join('')}</select></label></div>
     <div id="atk-units"></div>`;
@@ -1535,6 +1541,25 @@ function renderResearchTree(categoryId){
 // ============================================================================
 // ALLIANCE TAB
 // ============================================================================
+async function createAllianceFromUI(){
+    const name=(document.getElementById('new-alli-name')?.value||'').trim().slice(0,30);
+    const ticker=(document.getElementById('new-alli-ticker')?.value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
+    const color=document.getElementById('new-alli-color')?.value||'#eab308';
+    if(!name||ticker.length<2) return alert('Enter an alliance name and a 2-4 character ticker.');
+    if(Object.values(state.alliances).some(a=>a.ticker===ticker)) return alert('That ticker is already in use.');
+    if(window.MP?.createAlliance) return await window.MP.createAlliance(name,ticker,color);
+    const id='al_local_'+Date.now().toString(36);
+    state.alliances[id]={id,name,ticker,color,isPlayer:true,desc:'',recruitOpen:true,recruitMsg:'Open!',pendingInvites:[],diplomacy:{red:'war',dun:'none'},members:state.cities.map(c=>c.id),roles:[{id:'r1',name:'Founder',perms:{invite:true,diplo:true,kick:true,manage:true}},{id:'r2',name:'Officer',perms:{invite:true,diplo:true,kick:false,manage:false}},{id:'r3',name:'Member',perms:{invite:false,diplo:false,kick:false,manage:false}}],memberRoles:{[state.playerMemberName]:'r1'}};
+    state.playerAllianceId=id; state.playerRoles=['r1']; state.cities.forEach(c=>c.allianceId=id);
+    addLog(`Created alliance [${ticker}] ${name}.`,'green'); renderAll();
+}
+async function leaveMyAlliance(){
+    const me=state.alliances[state.playerAllianceId]; if(!me) return;
+    if(!confirm(`Leave [${me.ticker}] ${me.name}? You will become independent with no alliance.`)) return;
+    if(window.MP?.leaveAlliance) return await window.MP.leaveAlliance();
+    state.playerAllianceId=null; state.playerRoles=[]; state.cities.forEach(c=>c.allianceId=null);
+    addLog(`Left [${me.ticker}] ${me.name}.`,'gold'); renderAll();
+}
 function canOpenEditAlliance(){ return hasPerm('manage')||hasPerm('kick'); }
 function setAllianceTab(t){
     if(t==='edit'&&!canOpenEditAlliance()) return alert("You don't have permission to open Edit Alliance.");
@@ -1543,7 +1568,37 @@ function setAllianceTab(t){
 function renderAlliance(){
     const ed=document.getElementById('alliance-desc-editor');
     if(ed&&document.activeElement===ed) return;
-    const c=document.getElementById('alliance-container'), me=state.alliances[state.playerAllianceId];
+    const c=document.getElementById('alliance-container'), me=state.playerAllianceId?state.alliances[state.playerAllianceId]:null;
+    if(!me){
+        const myInvs=state.incomingAllianceInvites||[];
+        const openAlliances=Object.values(state.alliances).filter(a=>a.isPlayer&&a.recruitOpen);
+        const allAlliances=Object.values(state.alliances);
+        let h=`<div class="grid-2">
+            <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:8px;">
+                <h3>No Alliance (Independent)</h3>
+                <p class="text-muted">You are not in any alliance. Create your own alliance below, accept an invitation, or join an open alliance.</p>
+                <label style="width:100%;">Alliance Name: <input type="text" id="new-alli-name" maxlength="30" placeholder="e.g. Iron Vanguard" style="width:100%;"></label>
+                <div class="flex-row" style="width:100%;">
+                    <label style="flex:1;">Ticker (2-4): <input type="text" id="new-alli-ticker" maxlength="4" placeholder="IRON" style="width:100%;"></label>
+                    <label style="width:90px;">Color: <input type="color" id="new-alli-color" value="${state.playerColor||'#eab308'}" style="width:100%;height:26px;"></label>
+                </div>
+                <button class="btn primary" onclick="createAllianceFromUI()">Create Alliance</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;">
+                    <h3>Incoming Alliance Invites</h3>
+                    ${myInvs.length?myInvs.map(inv=>`<div class="flex-between" style="width:100%;padding:4px 0;border-bottom:1px solid #333;"><span><strong>[${esc(inv.ticker)}] ${esc(inv.allianceName)}</strong> <span class="text-muted">(by ${esc(inv.from)})</span></span><span class="flex-row"><button class="btn success small" onclick="window.MP?.acceptInvite('${inv.allianceId}')">Join</button><button class="btn danger small" onclick="state.incomingAllianceInvites=state.incomingAllianceInvites.filter(x=>x.allianceId!=='${inv.allianceId}');renderAll()">Decline</button></span></div>`).join(''):'<span class="text-muted">No pending invitations.</span>'}
+                </div>
+                <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:6px;">
+                    <h3>Open Alliances in World</h3>
+                    ${openAlliances.length?openAlliances.map(a=>{ const mc=Object.keys(a.memberRoles||{}).length||a.members?.length||0; return `<div class="flex-between" style="width:100%;padding:4px 0;border-bottom:1px solid #333;"><span><strong style="color:${a.color};">[${esc(a.ticker)}] ${esc(a.name)}</strong> <span class="text-muted">(${mc}) — ${esc(a.recruitMsg||'Open')}</span></span><span class="flex-row"><button class="btn small" onclick="viewAllianceProfile('${a.id}')">Profile</button><button class="btn primary small" onclick="window.MP?.joinAlliance('${a.id}')">Join</button></span></div>`; }).join(''):'<span class="text-muted">No open alliances right now.</span>'}
+                </div>
+            </div>
+        </div>
+        <h3 style="margin-top:12px;">All Known Alliances</h3>
+        ${allAlliances.length?allAlliances.map(a=>`<div class="list-item"><div><strong style="color:${a.color};">[${esc(a.ticker)}] ${esc(a.name)}</strong> <span class="perm-badge">${a.isPlayer?'Player':'AI'}</span></div><button class="btn small" onclick="viewAllianceProfile('${a.id}')">Profile</button></div>`).join(''):'<div class="text-muted">None yet.</div>'}`;
+        c.innerHTML=h; return;
+    }
     const canDiplo=hasPerm('diplo'), canManage=hasPerm('manage'), canInvite=hasPerm('invite'), canKick=hasPerm('kick'), canEdit=canOpenEditAlliance();
     if(state.allianceTab==='edit'&&!canEdit) state.allianceTab='overview';
     const tab=state.allianceTab;
@@ -1575,7 +1630,7 @@ function renderAlliance(){
                         <span class="perm-badge">Kick: ${canKick?'Yes':'No'}</span>
                         <span class="perm-badge">Manage: ${canManage?'Yes':'No'}</span>
                     </div>
-                    ${window.MP?`<button class="btn danger small" style="margin-top:6px;" onclick="window.MP.leaveToNewAlliance()">Leave &amp; Found Own Alliance</button>`:''}
+                    <button class="btn danger small" style="margin-top:6px;" onclick="leaveMyAlliance()">Leave Alliance</button>
                 </div>
                 <div class="list-item" style="flex-direction:column;align-items:flex-start;gap:4px;">
                     <h3>Diplomatic Summary</h3>
@@ -1896,7 +1951,7 @@ function syncMapTabs(){
 function setMapTab(tab){ state.mapTab=tab; syncMapTabs(); renderMap(); }
 function syncDotsBtn(){ const b=document.getElementById('map-dots-btn'); b.textContent=state.showDots?'Hide Cities':'Show Cities'; b.className='btn'+(state.showDots?' primary':''); }
 function toggleDots(){ state.showDots=!state.showDots; syncDotsBtn(); renderMap(); }
-function cityColor(c){ if(c.remote) return state.alliances[c.allianceId].color; return c.isPlayer?state.alliances[c.allianceId].color:RELATIONS[relationBetween(state.playerAllianceId,c.allianceId)].color; }
+function cityColor(c){ if(!c.allianceId) return c.playerColor||(c.isPlayer?(state.playerColor||'#eab308'):'#9ca3af'); if(c.remote) return getAlliance(c.allianceId).color; return c.isPlayer?getAlliance(c.allianceId).color:RELATIONS[relationBetween(state.playerAllianceId,c.allianceId)].color; }
 
 // Area map = blank canvas: black land, dark-blue sea, region borders, rivers, and (when zoomed) the square grid.
 state.mapNat={w:REF_W*2,h:REF_H*2};
@@ -2115,7 +2170,7 @@ function hoverCell(e){
     const t=terrainAt(c.x,c.y), rg=regionAt(c.x,c.y), city=cityAt(c.x,c.y), st=subTownAt(c.x,c.y);
     const to=provinceOwner(c.x,c.y);
     out.innerHTML=esc(`Square (${c.x}, ${c.y}) - ${{land:'Land',river:'River',sea:'Sea',void:'-'}[t]}${rg&&rg.name?' - '+rg.name:''}${city?' - City: '+city.name:st?' - Town: '+st.name:''}`)
-        +(to?`<br><span style="color:${cityColor(to)};">${esc(provinceName(to))} [${esc(state.alliances[to.allianceId].ticker)}] (7x7 Province)</span>`:'');
+        +(to?`<br><span style="color:${cityColor(to)};">${esc(provinceName(to))} [${esc(cityTag(to))}] (7x7 Province)</span>`:'');
 }
 mapContainer.addEventListener('pointerdown',e=>{
     if(state.mapTab!=='area'||e.button!==0) return;
@@ -2160,7 +2215,7 @@ function openCellMenu(x,y){
     let h=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;">
         <span>Terrain: <strong>${tl}</strong>${t==='river'?' - naval units can sail here':t==='sea'?' - open water':''}</span>
         <span>Region: ${rg?esc(rg.name||'Unnamed region'):'-'}</span>
-        <span>Province: ${po?esc(provinceName(po))+' ['+esc(state.alliances[po.allianceId].ticker)+']':'Unclaimed'}</span>
+        <span>Province: ${po?esc(provinceName(po))+' ['+esc(cityTag(po))+']':'Unclaimed'}</span>
         <span>${t==='land'?`Nearest water: ${wd} square${wd===1?'':'s'} · `:''}${d} squares from ${esc(me.name)}</span></div>`;
     const estCity=state.cities.find(c=>cheb(c,x,y)<=TERR_R&&!canEstablishAt(c,x,y));
     const myProv=state.cities.find(c=>cheb(c,x,y)<=TERR_R);
@@ -2219,7 +2274,7 @@ function foundCity(name,x,y){
     nc.resources={gold:500,oil:0,iron:200,coal:200,bauxite:0,silica:100,wood:500};
     nc.maxDef=nc.defense=500;
     if(state.noUpkeep) applyCheat(nc);
-    state.cities.push(nc); state.alliances[state.playerAllianceId].members.push(nc.id);
+    state.cities.push(nc); if(state.playerAllianceId&&state.alliances[state.playerAllianceId]) state.alliances[state.playerAllianceId].members.push(nc.id);
     addLog(`Founded "${name}" at (${x}, ${y}).`,'green');
     renderAll();
 }
@@ -2246,7 +2301,7 @@ function openTownMenu(id){
         h+=menuItem('✏️','Rename','Change the name of this town',`menuAct('rename','${id}')`);
     } else {
         const rel=relationBetween(state.playerAllianceId,t.allianceId), ri=RELATIONS[rel], tr=me.troops;
-        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Owner: ${esc(state.alliances[t.allianceId].name)} [${esc(state.alliances[t.allianceId].ticker)}]</span>
+        h+=`<div class="list-item" style="flex-direction:column;align-items:flex-start;font-size:11px;"><span>Owner: ${esc(cityOwnerLabel(t))}</span>
             <span>Relation: <strong style="color:${ri.color};">${ri.name}</strong> — ${ri.desc}</span>
             <span>Square (${t.x}, ${t.y}) · ${cityTerrainLabel(t)} · Defense: ${Math.floor(t.defense)}/${t.maxDef} · Distance: ${dist} squares</span>
             <label style="margin-top:4px;">Acting from: <select onchange="state.activeCityIndex=+this.value;state.lastReport=null;renderAll();openTownMenu('${id}')">${state.cities.map((c,i)=>`<option value="${i}" ${i===state.activeCityIndex?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div>`;
@@ -2283,8 +2338,8 @@ function dipMission(type,id){
     const rel=relationBetween(state.playerAllianceId,t.allianceId);
     if(type==='thief'){
         if(!RELATIONS[rel].attackable) return alert('Protected relation — you cannot steal from this city.');
-        if(rel!=='war'){
-            if(!confirm(`Stealing from [${state.alliances[t.allianceId].ticker}] will declare WAR on them. Continue?`)) return;
+        if(state.playerAllianceId&&t.allianceId&&rel!=='war'){
+            if(!confirm(`Stealing from [${cityTag(t)}] will declare WAR on them. Continue?`)) return;
             declareWarBetween(state.playerAllianceId,t.allianceId);
         }
     }
@@ -2489,8 +2544,8 @@ function launchSingle(fk,u){
         power+=jets*UNITS.jet.str;
     }
     const rel=relationBetween(state.playerAllianceId,target.allianceId);
-    if(rel!=='war'){
-        if(!confirm(`This will declare WAR on [${state.alliances[target.allianceId].ticker}]. Continue?`)) return;
+    if(state.playerAllianceId&&target.allianceId&&rel!=='war'){
+        if(!confirm(`This will declare WAR on [${cityTag(target)}]. Continue?`)) return;
         declareWarBetween(state.playerAllianceId,target.allianceId);
     }
     // ---- spend ----
@@ -2533,8 +2588,8 @@ function startOccupation(){
     const s=Math.max(0,Math.floor(+document.getElementById('occ-soldier').value||0)), k=Math.max(0,Math.floor(+document.getElementById('occ-tank').value||0));
     if(s>city.troops.soldier.count||k>city.troops.tank.count) return alert('Not enough units in '+city.name+'.');
     if(s*UNITS.soldier.str+k*UNITS.tank.str<100) return alert('Commit at least 100 strength (e.g. 10 soldiers).');
-    if(relationBetween(state.playerAllianceId,t.allianceId)!=='war'){
-        if(!confirm(`This will declare WAR on [${state.alliances[t.allianceId].ticker}]. Continue?`)) return;
+    if(state.playerAllianceId&&t.allianceId&&relationBetween(state.playerAllianceId,t.allianceId)!=='war'){
+        if(!confirm(`This will declare WAR on [${cityTag(t)}]. Continue?`)) return;
         declareWarBetween(state.playerAllianceId,t.allianceId);
     }
     city.troops.soldier.count-=s; city.troops.tank.count-=k;
@@ -2561,7 +2616,7 @@ function ruinCity(t,from,op){
     const old=state.alliances[t.allianceId]; if(old) old.members=old.members.filter(m=>m!==t.id);
     const loot=[]; for(const r in t.resources){ const take=Math.floor(t.resources[r]*.25); if(take>0){ from.resources[r]+=take; loot.push(take+' '+r); } }
     returnUnits(op,from);
-    window.MP?.combatAction('ruin',t,{});
+    window.MP?.combatAction('ruin',t,{cityId:t.id});
     addLog(`${t.name} has been RUINED. Salvage sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'red');
 }
 function captureCity(t,from){
@@ -2571,10 +2626,11 @@ function captureCity(t,from){
     for(const r in t.resources){ const take=Math.floor(t.resources[r]*.4); from.resources[r]+=take; t.resources[r]=Math.floor(t.resources[r]*.2); if(take>0) loot.push(take+' '+r); }
     for(const k in t.inventory) t.inventory[k]=0;
     for(const k in t.troops) t.troops[k]={count:0,prod:0};
-    t.isPlayer=true; t.remote=false; t.isRemotePlayer=false; t.ownerName=undefined; t.allianceId=state.playerAllianceId; t.maxDef=500+townBuildingLevelSum(t,'outpost')*120; t.defense=250;
+    t.maxDef=500+townBuildingLevelSum(t,'outpost')*120; t.defense=250;
+    window.MP?.combatAction('capture',t,{cityId:t.id});
+    t.isPlayer=true; t.remote=false; t.isRemotePlayer=false; t.ownerName=undefined; t.allianceId=state.playerAllianceId;
     state.cities.push(t); getAlliance(state.playerAllianceId).members.push(t.id);
     if(state.noUpkeep) applyCheat(t);
-    window.MP?.combatAction('capture',t,{});
     addLog(`${t.name} & ${provinceName(t)} CAPTURED! Plunder sent to ${from.name}: ${loot.join(', ')||'nothing'}.`,'green');
 }
 
